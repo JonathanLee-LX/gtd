@@ -24,6 +24,7 @@ import {
 	foldIntoPendingCreate,
 	isAwaitingRealId,
 	isTempTaskId,
+	nextWriteSeq,
 	PendingCreateFailedError,
 	realIdFor,
 	SKIPPED_BY_DELETE,
@@ -105,6 +106,11 @@ export function sameAutosaveValue<F extends AutosaveField>(
 	return a === b;
 }
 
+/** 自动保存内部字段名 → 请求体字段名。目前只有 tags 会改名。 */
+export function toApiFieldKey(field: string): string {
+	return field === "tags" ? "tagIds" : field;
+}
+
 /** 内部值 → PATCH 请求体（tags → tagIds）。 */
 export function toApiPatch(values: Partial_): Record<string, unknown> {
 	const out: Record<string, unknown> = {};
@@ -112,6 +118,22 @@ export function toApiPatch(values: Partial_): Record<string, unknown> {
 		if (!(field in values)) continue;
 		if (field === "tags") out.tagIds = (values.tags ?? []).map((tag) => tag.id);
 		else out[field] = values[field];
+	}
+	return out;
+}
+
+/**
+ * 与 toApiPatch 同一套字段名。`tags` 的写入序号记到 `tagIds` 上；
+ * 同一个请求字段有多条序号时保留较晚的一条。
+ */
+export function toApiSeq(seq: Record<string, number> | undefined): Record<string, number> | undefined {
+	if (!seq) return undefined;
+	const out: Record<string, number> = {};
+	for (const [key, value] of Object.entries(seq)) {
+		if (typeof value !== "number") continue;
+		const apiKey = toApiFieldKey(key);
+		const prev = out[apiKey];
+		if (prev === undefined || value >= prev) out[apiKey] = value;
 	}
 	return out;
 }
@@ -182,6 +204,8 @@ type Entry = {
 	titleInvalid: boolean;
 	/** #118：本轮隐藏 / 卸载期间已通过 keepalive（或卸载开始时已在飞）发出的字段值，避免重复 PATCH。 */
 	keepaliveSent: Partial_;
+	/** 每个未确认字段最后一次写入的序号，401 暂存时和排队改动比先后。 */
+	editSeq: Partial<Record<AutosaveField, number>>;
 };
 
 type Listener = () => void;
@@ -263,6 +287,7 @@ export class TaskAutosaveQueue {
 			rejectedMessage: null,
 			titleInvalid: false,
 			keepaliveSent: {},
+			editSeq: {},
 		};
 		this.entries.set(task.id, entry);
 		return entry;
@@ -428,8 +453,10 @@ export class TaskAutosaveQueue {
 			}
 			if (sameAutosaveValue(field, value as never, this.baseline(entry, field) as never)) {
 				delete entry.edits[field];
+				delete entry.editSeq[field];
 			} else {
 				(entry.edits as Record<string, unknown>)[field] = value;
+				entry.editSeq[field] = nextWriteSeq();
 			}
 		}
 		if (opts.debounce) this.schedule(entry);
@@ -837,6 +864,19 @@ export class TaskAutosaveQueue {
 		const entry = this.lookup(tempId);
 		if (!entry || entry.discarded) return {};
 		return { ...entry.folded, ...(entry.sending ?? {}), ...entry.edits };
+	}
+
+	/** 临时任务未确认字段的写入序号（没有序号的字段在合并时沿用旧的「后层覆盖」）。 */
+	exportTempEditSeq(tempId: string): Record<string, number> {
+		const entry = this.lookup(tempId);
+		if (!entry || entry.discarded) return {};
+		const values = this.exportTempEdits(tempId);
+		const out: Record<string, number> = {};
+		for (const field of Object.keys(values)) {
+			const seq = entry.editSeq[field as AutosaveField];
+			if (typeof seq === "number") out[field] = seq;
+		}
+		return out;
 	}
 
 	/** 暂存失败：队列留在内存里、停止发送，beforeunload 一直拦，等同一用户重新登录。 */

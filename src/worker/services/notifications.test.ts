@@ -522,6 +522,145 @@ describe("notification settings", () => {
 		});
 		expect((await getNotificationSettings(d1.db, other.id)).subscriptionCount).toBe(2);
 	});
+
+	it("keeps the newer settings when an older full PUT arrives later", async () => {
+		const { db } = createTestDb();
+		const me = await seedUser(db);
+		const sub = await subscription("late-enable");
+		const opened = await saveNotificationSettings(
+			db as never,
+			me.id,
+			{ ...enabledInput, digestTime: "09:00", baseUpdatedAt: null },
+			new Date("2026-10-16T00:30:00.000Z"),
+		);
+		const edited = await saveNotificationSettings(
+			db as never,
+			me.id,
+			{ ...enabledInput, digestTime: "10:00", baseUpdatedAt: opened.updatedAt },
+			new Date("2026-10-16T00:30:01.000Z"),
+		);
+		await expect(
+			saveNotificationSettings(
+				db as never,
+				me.id,
+				{
+					...enabledInput,
+					digestTime: "09:00",
+					baseUpdatedAt: opened.updatedAt,
+					subscription: sub.input,
+				},
+				new Date("2026-10-16T00:30:02.000Z"),
+			),
+		).rejects.toMatchObject({
+			status: 409,
+			extra: { current: expect.objectContaining({ digestTime: "10:00", enabled: true }) },
+		});
+		const [row] = await db.select().from(notificationSettings).where(eq(notificationSettings.userId, me.id));
+		expect(row?.digestTime).toBe("10:00");
+		expect(row?.enabled).toBe(true);
+		expect(row?.updatedAt).toBe(edited.updatedAt);
+		expect(await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, me.id))).toEqual([]);
+
+		const turnedOff = await saveNotificationSettings(
+			db as never,
+			me.id,
+			{ ...enabledInput, enabled: false, digestTime: "10:00", baseUpdatedAt: edited.updatedAt },
+			new Date("2026-10-16T00:30:03.000Z"),
+		);
+		await expect(
+			saveNotificationSettings(
+				db as never,
+				me.id,
+				{ ...enabledInput, enabled: true, digestTime: "09:00", baseUpdatedAt: edited.updatedAt },
+				new Date("2026-10-16T00:30:04.000Z"),
+			),
+		).rejects.toMatchObject({ status: 409 });
+		const [off] = await db.select().from(notificationSettings).where(eq(notificationSettings.userId, me.id));
+		expect(off?.enabled).toBe(false);
+		expect(off?.digestTime).toBe("10:00");
+		expect(off?.updatedAt).toBe(turnedOff.updatedAt);
+	});
+
+	it("still lets a client without baseUpdatedAt overwrite the current row", async () => {
+		const { db } = createTestDb();
+		const me = await seedUser(db);
+		await saveNotificationSettings(
+			db as never,
+			me.id,
+			{ ...enabledInput, digestTime: "09:00", baseUpdatedAt: null },
+			new Date("2026-10-16T00:30:00.000Z"),
+		);
+		const overwritten = await saveNotificationSettings(
+			db as never,
+			me.id,
+			{ ...enabledInput, digestTime: "11:00" },
+			new Date("2026-10-16T00:30:05.000Z"),
+		);
+		expect(overwritten.digestTime).toBe("11:00");
+		const [row] = await db.select().from(notificationSettings).where(eq(notificationSettings.userId, me.id));
+		expect(row?.digestTime).toBe("11:00");
+		expect(row?.updatedAt).toBe(overwritten.updatedAt);
+	});
+
+	it("uses one batch on a stale versioned PUT and two when the write includes a subscription", async () => {
+		const { db: plain, sqlite } = createTestDb();
+		const d1 = createCountingD1(sqlite);
+		const me = await seedUser(plain);
+		const sub = await subscription("versioned-rt");
+		d1.reset();
+		const opened = await saveNotificationSettings(
+			d1.db,
+			me.id,
+			{ ...enabledInput, digestTime: "09:00", baseUpdatedAt: null },
+			new Date("2026-10-16T00:30:00.000Z"),
+		);
+		expect(d1.counter.roundTrips).toBe(1);
+		expect(d1.counter.statements).toBe(3);
+
+		d1.reset();
+		const edited = await saveNotificationSettings(
+			d1.db,
+			me.id,
+			{ ...enabledInput, digestTime: "10:00", baseUpdatedAt: opened.updatedAt },
+			new Date("2026-10-16T00:30:01.000Z"),
+		);
+		expect(d1.counter.roundTrips).toBe(1);
+		expect(d1.counter.statements).toBe(3);
+
+		d1.reset();
+		await expect(
+			saveNotificationSettings(
+				d1.db,
+				me.id,
+				{
+					...enabledInput,
+					digestTime: "09:00",
+					baseUpdatedAt: opened.updatedAt,
+					subscription: sub.input,
+				},
+				new Date("2026-10-16T00:30:02.000Z"),
+			),
+		).rejects.toMatchObject({ status: 409 });
+		expect(d1.counter.roundTrips).toBe(1);
+		expect(d1.counter.statements).toBe(3);
+		expect(await d1.db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, me.id))).toEqual([]);
+
+		d1.reset();
+		const withSub = await saveNotificationSettings(
+			d1.db,
+			me.id,
+			{
+				...enabledInput,
+				digestTime: "10:15",
+				baseUpdatedAt: edited.updatedAt,
+				subscription: sub.input,
+			},
+			new Date("2026-10-16T00:30:03.000Z"),
+		);
+		expect(withSub.subscriptionEndpoints).toEqual([sub.input.endpoint]);
+		expect(d1.counter.roundTrips).toBe(2);
+		expect(d1.counter.statements).toBe(5);
+	});
 });
 
 describe("push worker surface", () => {

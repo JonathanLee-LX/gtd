@@ -229,3 +229,65 @@ describe("DELETE /api/notifications/subscription route", () => {
 		expect(bobSubs.map((s) => s.endpoint).sort()).toEqual([aliceDev2.endpoint, bobDev1.endpoint].sort());
 	});
 });
+
+describe("PUT /api/notifications version check", () => {
+	const settingsBody = {
+		enabled: true,
+		digestTime: "09:00",
+		tomorrowEnabled: false,
+		tomorrowTime: "21:00",
+		includeOverdue: true,
+		timeZone: "Asia/Shanghai",
+	};
+
+	it("returns 409 with the current row and does not upsert a subscription when the version is stale", async () => {
+		const { db: plain, sqlite } = createTestDb();
+		const { d1 } = createCountingD1(sqlite);
+		const env = makeEnv(d1);
+		const alice = await signUpCookie(env, "alice@example.com", "Alice");
+
+		const openedRes = await callNotifications(env, "PUT", "/api/notifications", {
+			cookie: alice.cookie,
+			body: { ...settingsBody, baseUpdatedAt: null },
+		});
+		expect(openedRes.status).toBe(200);
+		const opened = (await openedRes.json()) as { updatedAt: string; digestTime: string };
+		expect(opened.digestTime).toBe("09:00");
+		expect(typeof opened.updatedAt).toBe("string");
+
+		const editedRes = await callNotifications(env, "PUT", "/api/notifications", {
+			cookie: alice.cookie,
+			body: { ...settingsBody, digestTime: "10:00", baseUpdatedAt: opened.updatedAt },
+		});
+		expect(editedRes.status).toBe(200);
+		const edited = (await editedRes.json()) as { updatedAt: string; digestTime: string };
+		expect(edited.digestTime).toBe("10:00");
+
+		const sub = await makePushSub("stale-put");
+		const staleRes = await callNotifications(env, "PUT", "/api/notifications", {
+			cookie: alice.cookie,
+			body: {
+				...settingsBody,
+				digestTime: "09:00",
+				baseUpdatedAt: opened.updatedAt,
+				subscription: sub,
+			},
+		});
+		expect(staleRes.status).toBe(409);
+		expect(await staleRes.json()).toMatchObject({
+			error: "conflict",
+			current: { digestTime: "10:00", enabled: true, updatedAt: edited.updatedAt },
+		});
+
+		const [row] = await plain
+			.select()
+			.from(notificationSettings)
+			.where(eq(notificationSettings.userId, alice.userId));
+		expect(row?.digestTime).toBe("10:00");
+		expect(row?.enabled).toBe(true);
+		expect(row?.updatedAt).toBe(edited.updatedAt);
+		expect(
+			await plain.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, alice.userId)),
+		).toEqual([]);
+	});
+});

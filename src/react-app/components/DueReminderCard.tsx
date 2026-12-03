@@ -196,6 +196,10 @@ export function DueReminderCard({ probe = browserPushProbe }: { probe?: PushProb
 	const [deviceBusy, setDeviceBusy] = useState(false);
 	const [subscribeFailed, setSubscribeFailed] = useState(false);
 	const saveSeq = useRef(0);
+	/** 本机已经删掉的 endpoint。后到的设置保存不能把它们写回缓存。 */
+	const removedEndpoints = useRef(new Set<string>());
+	/** 某一次保存请求自己带上的订阅。只有这次响应可以把它从删除名单里拿回来。 */
+	const saveIncludedEndpoint = useRef(new Map<number, string>());
 	const saverRef = useRef<ReturnType<typeof createSettingsSaver> | null>(null);
 	if (!saverRef.current) {
 		saverRef.current = createSettingsSaver({
@@ -205,7 +209,13 @@ export function DueReminderCard({ probe = browserPushProbe }: { probe?: PushProb
 				setError(null);
 			},
 			onSaved: (saved, seq) => {
+				const included = saveIncludedEndpoint.current.get(seq);
+				saveIncludedEndpoint.current.delete(seq);
+				// 序号已经往后走：这次响应被取代，不能覆盖更新的删除或保存。
 				if (seq !== saveSeq.current) return;
+				if (included && saved.subscriptionEndpoints?.includes(included)) {
+					removedEndpoints.current.delete(included);
+				}
 				queryClient.setQueryData<NotificationSettings>(settingsKeys.notifications(), (current) => {
 					const next = {
 						saved: true,
@@ -215,12 +225,19 @@ export function DueReminderCard({ probe = browserPushProbe }: { probe?: PushProb
 						...saved,
 					};
 					next.vapidPublicKey = saved.vapidPublicKey ?? current?.vapidPublicKey ?? null;
-					if (saved.subscriptionEndpoints) next.subscriptionCount = saved.subscriptionEndpoints.length;
+					if (saved.subscriptionEndpoints) {
+						const endpoints = saved.subscriptionEndpoints.filter(
+							(endpoint) => endpoint === included || !removedEndpoints.current.has(endpoint),
+						);
+						next.subscriptionEndpoints = endpoints;
+						next.subscriptionCount = endpoints.length;
+					}
 					return next;
 				});
 				setSaveState("saved");
 			},
 			onError: (error, seq) => {
+				saveIncludedEndpoint.current.delete(seq);
 				if (seq !== saveSeq.current) return;
 				setSaveState("error");
 				setError(error instanceof Error ? error.message : "保存失败");
@@ -308,6 +325,7 @@ export function DueReminderCard({ probe = browserPushProbe }: { probe?: PushProb
 
 	function persist(next: FormState, subscription?: PushSubscriptionKeys) {
 		const seq = ++saveSeq.current;
+		if (subscription) saveIncludedEndpoint.current.set(seq, subscription.endpoint);
 		setSaveState("saving");
 		setError(null);
 		return saverRef.current!.submit(next, subscription, seq);
@@ -405,7 +423,10 @@ export function DueReminderCard({ probe = browserPushProbe }: { probe?: PushProb
 				const seq = ++saveSeq.current;
 				setSaveState("saving");
 				try {
-					const result = await api.upsertPushSubscription(sub);
+					const result = await api.upsertPushSubscription(sub, {
+						timeoutMs: SIGN_OUT_REQUEST_TIMEOUT_MS,
+					});
+					removedEndpoints.current.delete(sub.endpoint);
 					probedRef.current = true;
 					setLocalSub(sub);
 					const resolvedUserId = queryClient.getQueryData<Me>(shellKeys.me)?.user.id ?? currentUserId;
@@ -450,6 +471,7 @@ export function DueReminderCard({ probe = browserPushProbe }: { probe?: PushProb
 				}
 				setLocalSub(null);
 				setTestState("idle");
+				removedEndpoints.current.add(endpoint);
 				queryClient.setQueryData<NotificationSettings>(settingsKeys.notifications(), (current) => {
 					if (!current) return current;
 					const subscriptionEndpoints = current.subscriptionEndpoints?.filter((item) => item !== endpoint);

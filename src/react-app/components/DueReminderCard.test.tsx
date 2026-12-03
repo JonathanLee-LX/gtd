@@ -842,4 +842,88 @@ describe("due reminder settings", () => {
 		expect(screen.getByText("其他 1 台设备已开启")).toBeTruthy();
 		expect(screen.queryByText("其他 2 台设备已开启")).toBeNull();
 	});
+
+	it("does not let a time save resurrect this device after disable has already removed it", async () => {
+		let releaseDelete: () => void = () => {};
+		const deleteGate = new Promise<void>((resolve) => {
+			releaseDelete = resolve;
+		});
+		let releaseSave: () => void = () => {};
+		const saveGate = new Promise<void>((resolve) => {
+			releaseSave = resolve;
+		});
+		const unsubscribe = vi.fn(async () => ({ status: "unsubscribed" as const, endpoint: SUB.endpoint }));
+		const { save } = renderCard(
+			probe({ readSubscription: async () => SUB, unsubscribe }),
+			{ ...SETTINGS, enabled: true, subscriptionCount: 2, subscriptionEndpoints: [SUB.endpoint, OTHER_EP] },
+			{
+				onDelete: () =>
+					deleteGate.then(
+						() =>
+							new Response(JSON.stringify({ subscriptionCount: 1, deleted: true }), {
+								status: 200,
+								headers: { "Content-Type": "application/json" },
+							}),
+					),
+			},
+		);
+		await screen.findByRole("button", { name: "在此设备关闭" });
+		save.mockImplementation(async (body) => {
+			await saveGate;
+			return {
+				...SETTINGS,
+				...body,
+				enabled: true,
+				saved: true,
+				vapidPublicKey: "test-public",
+				subscriptionCount: 2,
+				subscriptionEndpoints: [SUB.endpoint, OTHER_EP],
+			};
+		});
+
+		fireEvent.click(screen.getByRole("button", { name: "在此设备关闭" }));
+		fireEvent.change(screen.getByLabelText("推送时间"), { target: { value: "10:00" } });
+		await waitFor(() => expect(save).toHaveBeenCalled());
+		await act(async () => {
+			releaseDelete();
+		});
+		expect(await screen.findByRole("button", { name: "在这台设备上开启" })).toBeTruthy();
+		expect(screen.getByText("其他 1 台设备已开启")).toBeTruthy();
+
+		await act(async () => {
+			releaseSave();
+			await Promise.resolve();
+		});
+		await act(async () => {
+			await new Promise((r) => setTimeout(r, 20));
+		});
+		expect(screen.getByRole("button", { name: "在这台设备上开启" })).toBeTruthy();
+		expect(screen.queryByRole("button", { name: "在此设备关闭" })).toBeNull();
+		expect(screen.getByText("其他 1 台设备已开启")).toBeTruthy();
+		expect(screen.queryByText("其他 2 台设备已开启")).toBeNull();
+		expect((screen.getByLabelText("推送时间") as HTMLSelectElement).value).toBe("10:00");
+		expect(screen.getByRole("switch", { name: "到期提醒" }).getAttribute("aria-checked")).toBe("true");
+	});
+
+	it("clears 开启中… and shows 请求超时 when enabling this device hangs", async () => {
+		const { upsert } = renderCard(
+			probe({ readSubscription: async () => null, subscribe: async () => SUB }),
+			{ ...SETTINGS, enabled: true, subscriptionCount: 1, subscriptionEndpoints: [OTHER_EP] },
+		);
+		const btn = await screen.findByRole("button", { name: "在这台设备上开启" });
+		upsert.mockImplementation(() => new Promise(() => {}));
+		vi.useFakeTimers();
+		fireEvent.click(btn);
+		expect(screen.getByRole("button", { name: "开启中…" })).toBeTruthy();
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(SIGN_OUT_REQUEST_TIMEOUT_MS + 50);
+		});
+		const again = screen.getByRole("button", { name: "在这台设备上开启" });
+		expect((again as HTMLButtonElement).disabled).toBe(false);
+		expect(screen.queryByRole("button", { name: "开启中…" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "在此设备关闭" })).toBeNull();
+		expect(screen.getByRole("switch", { name: "到期提醒" }).getAttribute("aria-checked")).toBe("true");
+		expect(document.body.textContent).toContain("请求超时");
+		expect(upsert).toHaveBeenCalledTimes(1);
+	});
 });

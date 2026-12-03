@@ -700,17 +700,46 @@ export class TaskAutosaveQueue {
 			});
 	}
 
+	/**
+	 * 这次响应里的值是不是已经落后于本地。edits 是发出之后用户又改的；
+	 * keepaliveSent 里和本次不同的值，是切后台时补发的更新一版。
+	 */
+	private hasNewerLocalValue(entry: Entry, field: AutosaveField, sentValue: unknown): boolean {
+		if (field in entry.edits && !sameAutosaveValue(field, entry.edits[field] as never, sentValue as never)) {
+			return true;
+		}
+		return (
+			field in entry.keepaliveSent &&
+			!sameAutosaveValue(field, entry.keepaliveSent[field] as never, sentValue as never)
+		);
+	}
+
+	/** 更早的在飞请求还握着这个字段的旧值。keepalive 先成功也不能把它从待发队列拿掉。 */
+	private olderRequestStillInFlight(entry: Entry, field: AutosaveField, sentValue: unknown): boolean {
+		return Boolean(
+			entry.sending &&
+				field in entry.sending &&
+				!sameAutosaveValue(field, entry.sending[field] as never, sentValue as never),
+		);
+	}
+
 	/** #118：inFlight 期间附带发出的 keepalive 请求若在页面存活时返回，更新 confirmed 并避免重复发。 */
 	private onKeepaliveExtraSuccess(entry: Entry, sent: Partial_, task: Task) {
 		if (this.disposed || entry.discarded) return;
 		for (const field of Object.keys(sent) as AutosaveField[]) {
-			(entry.confirmed as Record<string, unknown>)[field] = sent[field];
-			if (field in entry.edits && sameAutosaveValue(field, entry.edits[field] as never, sent[field] as never)) {
+			const sentValue = sent[field];
+			// 同一字段还有更早的请求在飞：先留着较新的 edits。旧响应回来后还要再发一次，
+			// 否则服务端可能先落新值再被旧请求盖掉，队列却已经当成保存完成。
+			if (this.olderRequestStillInFlight(entry, field, sentValue)) continue;
+			if (!this.hasNewerLocalValue(entry, field, sentValue)) {
+				(entry.confirmed as Record<string, unknown>)[field] = sentValue;
+			}
+			if (field in entry.edits && sameAutosaveValue(field, entry.edits[field] as never, sentValue as never)) {
 				delete entry.edits[field];
 			}
 			if (
 				field in entry.keepaliveSent &&
-				sameAutosaveValue(field, entry.keepaliveSent[field] as never, sent[field] as never)
+				sameAutosaveValue(field, entry.keepaliveSent[field] as never, sentValue as never)
 			) {
 				delete entry.keepaliveSent[field];
 			}
@@ -731,11 +760,15 @@ export class TaskAutosaveQueue {
 		const sent = entry.sending ?? {};
 		entry.sending = null;
 		if (entry.discarded) return;
-		Object.assign(entry.confirmed, sent);
 		for (const field of Object.keys(sent) as AutosaveField[]) {
+			const sentValue = sent[field];
+			// 旧请求回来时，本地或 keepalive 已经有更新的值：不能写回 confirmed，否则较新的编辑被跳过。
+			if (!this.hasNewerLocalValue(entry, field, sentValue)) {
+				(entry.confirmed as Record<string, unknown>)[field] = sentValue;
+			}
 			if (
 				field in entry.keepaliveSent &&
-				sameAutosaveValue(field, entry.keepaliveSent[field] as never, sent[field] as never)
+				sameAutosaveValue(field, entry.keepaliveSent[field] as never, sentValue as never)
 			) {
 				delete entry.keepaliveSent[field];
 			}

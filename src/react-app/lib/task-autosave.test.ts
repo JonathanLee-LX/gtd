@@ -240,6 +240,40 @@ describe("TaskAutosaveQueue keepalive dedup (#118)", () => {
 		live.dispose();
 	});
 
+	it("同一字段在飞时又改了再切后台：旧响应不能盖掉较新的值，队列会再发最新值", async () => {
+		const resolvers: Array<() => void> = [];
+		api.updateTask.mockImplementation(
+			(id: string, body: Record<string, unknown>) =>
+				new Promise((resolve) =>
+					resolvers.push(() => resolve({ task: { ...task({ id }), title: "原标题", ...body } })),
+				),
+		);
+
+		queue.edit(task(), { title: "标题 v1" });
+		queue.edit(task(), { title: "标题 v2" }, { debounce: true });
+		queue.flushAll({ keepalive: true });
+		expect(api.updateTask).toHaveBeenNthCalledWith(1, "t1", { title: "标题 v1" });
+		expect(api.updateTask).toHaveBeenNthCalledWith(2, "t1", { title: "标题 v2" }, { keepalive: true });
+		expect(queue.pendingValues("t1").title).toBe("标题 v2");
+
+		// keepalive 先成功：较新的标题还留在待发队列里，不能当成已经确认。
+		resolvers[1]!();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(queue.pendingValues("t1").title).toBe("标题 v2");
+
+		// 更早的请求带着 v1 返回：不能写回，并且还要再发一次 v2，避免服务端停在旧值。
+		resolvers[0]!();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(api.updateTask).toHaveBeenCalledTimes(3);
+		expect(api.updateTask).toHaveBeenNthCalledWith(3, "t1", { title: "标题 v2" });
+		resolvers[2]!();
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(queue.getSnapshot("t1").status).toBe("saved");
+		expect(queue.pendingValues("t1").title).toBeUndefined();
+		expect(qc.getQueryData<{ items: Task[] }>(taskKeys.list({}))!.items[0]!.title).toBe("标题 v2");
+	});
+
 	it("inFlight 期间已发过 keepalive 后用户又改了新值：新值仍会发出", () => {
 		api.updateTask.mockImplementation(() => new Promise(() => {}));
 		queue.edit(task(), { notes: "在飞" });

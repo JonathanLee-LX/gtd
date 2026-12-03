@@ -31,6 +31,8 @@ import {
 import { silentInvalidateTasks, stripSourceFromBody, upsertTaskInCaches } from "./task-cache";
 
 export const UNSAVED_STORAGE_PREFIX = "gtd:autosave-unsaved:";
+/** 一次重放里新建成功的临时 id → 真实 id。子任务下次重放还要靠它接上已经创建的父任务。 */
+export const TEMP_ID_MAP_PREFIX = "gtd:autosave-temp-id:";
 export const UNSAVED_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const CONFLICT_NOTICE = "有改动因任务已在别处更新而未恢复";
 
@@ -308,6 +310,91 @@ function remove(key: string) {
 	}
 }
 
+function tempIdMapKey(userId: string) {
+	return `${TEMP_ID_MAP_PREFIX}${userId}`;
+}
+
+function storageKeys(prefix: string): string[] {
+	const keys: string[] = [];
+	try {
+		for (let i = 0; i < localStorage.length; i++) {
+			const key = localStorage.key(i);
+			if (key?.startsWith(prefix)) keys.push(key);
+		}
+	} catch {
+		// localStorage 不可用
+	}
+	return keys;
+}
+
+type StoredTempIdMap = {
+	v: 1;
+	userId: string;
+	savedAt: number;
+	ids: Record<string, string>;
+};
+
+/** 换账号时丢掉别人的对照；过期的也丢掉。当前用户的对照留给这次重放。 */
+function loadTempIdMap(userId: string, now: number): Map<string, string> {
+	const map = new Map<string, string>();
+	const ownKey = tempIdMapKey(userId);
+	for (const key of storageKeys(TEMP_ID_MAP_PREFIX)) {
+		if (key !== ownKey) {
+			remove(key);
+			continue;
+		}
+		try {
+			const parsed = JSON.parse(localStorage.getItem(key) ?? "null") as StoredTempIdMap | null;
+			if (
+				!parsed ||
+				parsed.v !== 1 ||
+				parsed.userId !== userId ||
+				typeof parsed.savedAt !== "number" ||
+				now - parsed.savedAt > UNSAVED_MAX_AGE_MS ||
+				!isPlainObject(parsed.ids)
+			) {
+				remove(key);
+				continue;
+			}
+			for (const [tempId, realId] of Object.entries(parsed.ids)) {
+				if (isTempTaskId(tempId) && typeof realId === "string" && realId && !isTempTaskId(realId)) {
+					map.set(tempId, realId);
+				}
+			}
+		} catch {
+			remove(key);
+		}
+	}
+	return map;
+}
+
+function persistTempIdMap(userId: string, map: Map<string, string>, now: number) {
+	const key = tempIdMapKey(userId);
+	if (map.size === 0) {
+		remove(key);
+		return;
+	}
+	const ids: Record<string, string> = {};
+	for (const [tempId, realId] of map) ids[tempId] = realId;
+	const stored: StoredTempIdMap = { v: 1, userId, savedAt: now, ids };
+	try {
+		localStorage.setItem(key, JSON.stringify(stored));
+	} catch {
+		// 写不进去时这次调用内的 Map 仍然有效；下次重放会退回「没有对照」。
+	}
+}
+
+function referencedTempIds(records: readonly UnsavedCreateRecord[]): Set<string> {
+	const ids = new Set<string>();
+	for (const record of records) {
+		for (const source of [record.body, record.postCreatePatch]) {
+			const parentId = source?.parentId;
+			if (typeof parentId === "string" && isTempTaskId(parentId)) ids.add(parentId);
+		}
+	}
+	return ids;
+}
+
 /** 测试 / 排查用：当前所有已有任务的改动暂存。 */
 export function listPersistedUnsaved(): StoredUpdateRecord[] {
 	return readAll()
@@ -452,7 +539,7 @@ export async function replayUnsavedAfterLogin(
 	let dropped = 0;
 	let conflicts = 0;
 
-	const createdIdByTempId = new Map<string, string>();
+	const createdIdByTempId = loadTempIdMap(userId, now);
 	const transientTempIds = new Set<string>();
 	const droppedTempIds = new Set<string>();
 	const rehold: UnsavedCreateRecord[] = [];
@@ -506,7 +593,11 @@ export async function replayUnsavedAfterLogin(
 				return "kept";
 			}
 			if (key) remove(key);
-			if (record.tempId) createdIdByTempId.set(record.tempId, createdTask.id);
+			if (record.tempId) {
+				createdIdByTempId.set(record.tempId, createdTask.id);
+				// 子任务可能这次还失败。对照写进本机，下一次重放才能接上已经创建的父任务。
+				persistTempIdMap(userId, createdIdByTempId, now);
+			}
 			created += 1;
 			let finalTask = createdTask;
 			const missingPatch = diffPostCreatePatch(record.postCreatePatch, createdTask, createdIdByTempId);
@@ -548,6 +639,15 @@ export async function replayUnsavedAfterLogin(
 		const wrote = persistUnsavedCreates(userId, rehold, now);
 		if (!wrote) getTaskAutosave(queryClient).hold(userId, rehold);
 	}
+	const stillPending = [
+		...listPersistedUnsavedCreates().filter((record) => record.userId === userId),
+		...rehold,
+	];
+	const neededTempIds = referencedTempIds(stillPending);
+	for (const tempId of [...createdIdByTempId.keys()]) {
+		if (!neededTempIds.has(tempId)) createdIdByTempId.delete(tempId);
+	}
+	persistTempIdMap(userId, createdIdByTempId, now);
 	if (created > 0) void silentInvalidateTasks(queryClient);
 
 	for (const { record, key } of pendingUpdates) {

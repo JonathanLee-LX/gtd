@@ -831,6 +831,53 @@ describe("401 replay ordering and failure retention", () => {
 		expect(listPersistedUnsavedCreates()).toEqual([]);
 	});
 
+	it("reattaches a child when the parent was created earlier and the child fails until the next replay", async () => {
+		const now = Date.now();
+		persistUnsavedCreates(
+			"u1",
+			[
+				{
+					idempotencyKey: "create-parent-2",
+					tempId: "tmp-parent",
+					body: { title: "父任务", status: "inbox", idempotencyKey: "create-parent-2" },
+				},
+				{
+					idempotencyKey: "create-child-2",
+					tempId: "tmp-child",
+					body: {
+						title: "子任务",
+						status: "inbox",
+						parentId: "tmp-parent",
+						idempotencyKey: "create-child-2",
+					},
+				},
+			],
+			now,
+		);
+		let failChild = true;
+		const created = api.createTask.getMockImplementation();
+		api.createTask.mockImplementation(async (body: Record<string, unknown>) => {
+			if (failChild && body.title === "子任务") throw new ApiError("服务异常", 500, "internal");
+			return created!(body);
+		});
+
+		const first = await replayUnsavedAfterLogin(qc, "u1", now);
+		expect(first.created).toBe(1);
+		expect(listPersistedUnsavedCreates().map((record) => record.idempotencyKey)).toEqual(["create-child-2"]);
+		const parent = [...server.values()].find((item) => item.title === "父任务");
+		expect(parent?.id).toBeTruthy();
+		expect(parent?.id).not.toBe("tmp-parent");
+
+		failChild = false;
+		const second = await replayUnsavedAfterLogin(qc, "u1", now);
+		expect(second.created).toBe(1);
+		const childCalls = api.createTask.mock.calls.filter((call) => call[0]?.title === "子任务");
+		expect(childCalls[childCalls.length - 1]?.[0]?.parentId).toBe(parent?.id);
+		const child = [...server.values()].find((item) => item.title === "子任务");
+		expect(child?.parentId).toBe(parent?.id);
+		expect(listPersistedUnsavedCreates()).toEqual([]);
+	});
+
 	it("keeps a memory-held create when the replay POST fails and localStorage is full", async () => {
 		getTaskAutosave(qc).hold("u1", [
 			{

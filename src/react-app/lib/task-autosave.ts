@@ -24,6 +24,7 @@ import {
 	foldIntoPendingCreate,
 	isAwaitingRealId,
 	isTempTaskId,
+	nextWriteSeq,
 	PendingCreateFailedError,
 	realIdFor,
 	SKIPPED_BY_DELETE,
@@ -105,6 +106,11 @@ export function sameAutosaveValue<F extends AutosaveField>(
 	return a === b;
 }
 
+/** 自动保存内部字段名 → 请求体字段名。目前只有 tags 会改名。 */
+export function toApiFieldKey(field: string): string {
+	return field === "tags" ? "tagIds" : field;
+}
+
 /** 内部值 → PATCH 请求体（tags → tagIds）。 */
 export function toApiPatch(values: Partial_): Record<string, unknown> {
 	const out: Record<string, unknown> = {};
@@ -112,6 +118,22 @@ export function toApiPatch(values: Partial_): Record<string, unknown> {
 		if (!(field in values)) continue;
 		if (field === "tags") out.tagIds = (values.tags ?? []).map((tag) => tag.id);
 		else out[field] = values[field];
+	}
+	return out;
+}
+
+/**
+ * 与 toApiPatch 同一套字段名。`tags` 的写入序号记到 `tagIds` 上；
+ * 同一个请求字段有多条序号时保留较晚的一条。
+ */
+export function toApiSeq(seq: Record<string, number> | undefined): Record<string, number> | undefined {
+	if (!seq) return undefined;
+	const out: Record<string, number> = {};
+	for (const [key, value] of Object.entries(seq)) {
+		if (typeof value !== "number") continue;
+		const apiKey = toApiFieldKey(key);
+		const prev = out[apiKey];
+		if (prev === undefined || value >= prev) out[apiKey] = value;
 	}
 	return out;
 }
@@ -133,6 +155,15 @@ const IDLE: AutosaveSnapshot = { status: "idle", error: null, titleInvalid: fals
 export type UnsavedRecord = {
 	taskId: string;
 	fields: Partial<Record<AutosaveField, { value: unknown; base: unknown }>>;
+};
+
+/** #117：401 时暂存到本机、重新登录后补发的一条未完成新建任务（已合并 fold 与排队改动）。 */
+export type UnsavedCreateRecord = {
+	idempotencyKey: string;
+	tempId?: string;
+	body: Record<string, unknown> & { title: string; idempotencyKey: string };
+	/** 原 POST 在 401 前已发出后又排队的改动：若服务端已按 idempotencyKey 创建旧版，补发后回填。 */
+	postCreatePatch?: Record<string, unknown>;
 };
 
 /** 这些 4xx 是请求本身不对（校验失败等），重发没用。401 / 404 / 408 / 429 另外处理。 */
@@ -171,6 +202,10 @@ type Entry = {
 	rejected: Partial_;
 	rejectedMessage: string | null;
 	titleInvalid: boolean;
+	/** #118：本轮隐藏 / 卸载期间已通过 keepalive（或卸载开始时已在飞）发出的字段值，避免重复 PATCH。 */
+	keepaliveSent: Partial_;
+	/** 每个未确认字段最后一次写入的序号，401 暂存时和排队改动比先后。 */
+	editSeq: Partial<Record<AutosaveField, number>>;
 };
 
 type Listener = () => void;
@@ -182,11 +217,15 @@ export class TaskAutosaveQueue {
 	private keepaliveInflightBytes = 0;
 	private seq = 0;
 	private disposed = false;
+	/** #118：beforeunload / pagehide 卸载期间为 true，避免普通请求被卸载中止后重复发 keepalive PATCH。 */
+	private unloading = false;
 	/**
 	 * 401 时没能把改动暂存到本机（localStorage 满了等）：队列先留着、不再发请求，beforeunload 一直拦，
 	 * 重新登录后（同一用户）再补发。`userId` 是当时的用户（不知道就是 null，重新登录后不补发）。
 	 */
 	private heldFor: { userId: string | null } | null = null;
+	/** #117：401 暂存失败（localStorage 满/不可用）时留在内存里的未完成新建。 */
+	private heldCreates: UnsavedCreateRecord[] = [];
 	private disposeLifecycle: (() => void) | null = null;
 
 	constructor(
@@ -247,6 +286,8 @@ export class TaskAutosaveQueue {
 			rejected: {},
 			rejectedMessage: null,
 			titleInvalid: false,
+			keepaliveSent: {},
+			editSeq: {},
 		};
 		this.entries.set(task.id, entry);
 		return entry;
@@ -267,6 +308,31 @@ export class TaskAutosaveQueue {
 			if (!sameAutosaveValue(field, value as never, entry.confirmed[field] as never)) {
 				(out as Record<string, unknown>)[field] = value;
 			}
+		}
+		return out;
+	}
+
+	/** #118：keepalive flush 待发字段，跳过已在飞或本轮已发出且值相同的字段。 */
+	private keepaliveDiff(entry: Entry): Partial_ {
+		const patch = this.diff(entry);
+		const out: Partial_ = {};
+		for (const field of FIELDS) {
+			if (!(field in patch)) continue;
+			const value = patch[field];
+			if (
+				entry.sending &&
+				field in entry.sending &&
+				sameAutosaveValue(field, value as never, entry.sending[field] as never)
+			) {
+				continue;
+			}
+			if (
+				field in entry.keepaliveSent &&
+				sameAutosaveValue(field, value as never, entry.keepaliveSent[field] as never)
+			) {
+				continue;
+			}
+			(out as Record<string, unknown>)[field] = value;
 		}
 		return out;
 	}
@@ -350,6 +416,7 @@ export class TaskAutosaveQueue {
 
 	/** 有没有失败的保存或还没发出的改动。 */
 	hasUnsaved(id?: string): boolean {
+		if (!id && this.heldCreates.length > 0) return true;
 		const list = id ? [this.lookup(id)].filter(Boolean) : [...this.entries.values()];
 		return (list as Entry[]).some(
 			(entry) =>
@@ -368,10 +435,17 @@ export class TaskAutosaveQueue {
 	 * 改回服务端值就不再算改动。
 	 */
 	edit(task: Task, values: Partial_, opts: { debounce?: boolean } = {}) {
+		this.unloading = false;
 		const entry = this.ensure(task);
 		for (const field of FIELDS) {
 			if (!(field in values)) continue;
 			const value = values[field];
+			if (
+				field in entry.keepaliveSent &&
+				!sameAutosaveValue(field, value as never, entry.keepaliveSent[field] as never)
+			) {
+				delete entry.keepaliveSent[field];
+			}
 			if (field in entry.rejected) {
 				// 用户在改被拒绝的字段：重新排队（改回服务端值就等于放弃这次改动）。
 				delete entry.rejected[field];
@@ -379,8 +453,10 @@ export class TaskAutosaveQueue {
 			}
 			if (sameAutosaveValue(field, value as never, this.baseline(entry, field) as never)) {
 				delete entry.edits[field];
+				delete entry.editSeq[field];
 			} else {
 				(entry.edits as Record<string, unknown>)[field] = value;
+				entry.editSeq[field] = nextWriteSeq();
 			}
 		}
 		if (opts.debounce) this.schedule(entry);
@@ -432,6 +508,9 @@ export class TaskAutosaveQueue {
 
 	/** 「保存失败 · 重试」：重发所有和服务端还不一样的字段。 */
 	retry(id: string) {
+		this.unloading = false;
+		const entry = this.lookup(id);
+		if (entry) entry.keepaliveSent = {};
 		this.flush(id);
 	}
 
@@ -474,15 +553,34 @@ export class TaskAutosaveQueue {
 				this.foldIntoCreate(entry);
 				return;
 			}
-			// 页面要关了：在飞的那个可能回不来，把剩下的改动用 keepalive 先发出去（重复发同样的值无害）。
+			// 页面要关了：只把还没在飞 / 还没通过 keepalive 发出的增量改动发出去，跳过重复 patch（#118）。
 			if (opts.keepalive && !isTempTaskId(entry.key)) {
-				void this.request(entry, entry.key, toApiPatch(entry.edits), true).catch(() => undefined);
+				const extra = this.keepaliveDiff(entry);
+				if (Object.keys(extra).length > 0) {
+					Object.assign(entry.keepaliveSent, extra);
+					void this.request(entry, entry.key, toApiPatch(extra), true).then(
+						(res) => this.onKeepaliveExtraSuccess(entry, extra, res.task),
+						(err: unknown) => {
+							// 卸载中止（TypeError）保留去重标记；明确失败（5xx / 留页后）要清掉，否则下次刷新会跳过。
+							if (this.keepKeepaliveMark(err)) return;
+							for (const field of Object.keys(extra) as AutosaveField[]) {
+								if (sameAutosaveValue(field, entry.keepaliveSent[field] as never, extra[field] as never)) {
+									delete entry.keepaliveSent[field];
+								}
+							}
+						},
+					);
+				}
 			}
 			if (entry.snapshot.status !== "error") this.setStatus(entry, "saving");
 			return;
 		}
-		const patch = this.diff(entry);
+		const patch = opts.keepalive ? this.keepaliveDiff(entry) : this.diff(entry);
 		if (Object.keys(patch).length === 0) {
+			if (opts.keepalive && Object.keys(this.diff(entry)).length > 0) {
+				// #118：相同的改动已在卸载前 / 本轮 keepalive 发过，跳过重复 PATCH。
+				return;
+			}
 			// 改回了原值：没有要发的。
 			entry.edits = {};
 			// 也包括：被拒绝的字段又改回了服务端值 → 不再显示失败原因。
@@ -535,9 +633,11 @@ export class TaskAutosaveQueue {
 		const idForQueue = entry.tempId && isTempTaskId(entry.key) ? entry.tempId : entry.key;
 		const run = (realId: string) => {
 			// 真正发出的这一刻才算 patch：排队等真实 id 期间的多次改动合并成 1 个 PATCH。
-			const patch = this.diff(entry);
+			// keepalive 只带还没发过的字段。删除失败后的整段补发留在 #135（#93）。
+			const patch = opts.keepalive ? this.keepaliveDiff(entry) : this.diff(entry);
 			if (entry.discarded || Object.keys(patch).length === 0) return Promise.resolve(null);
 			entry.sending = patch;
+			if (opts.keepalive) Object.assign(entry.keepaliveSent, patch);
 			for (const field of Object.keys(patch) as AutosaveField[]) delete entry.edits[field];
 			this.maybeRekey(entry);
 			const body = toApiPatch(patch);
@@ -600,6 +700,55 @@ export class TaskAutosaveQueue {
 			});
 	}
 
+	/**
+	 * 这次响应里的值是不是已经落后于本地。edits 是发出之后用户又改的；
+	 * keepaliveSent 里和本次不同的值，是切后台时补发的更新一版。
+	 */
+	private hasNewerLocalValue(entry: Entry, field: AutosaveField, sentValue: unknown): boolean {
+		if (field in entry.edits && !sameAutosaveValue(field, entry.edits[field] as never, sentValue as never)) {
+			return true;
+		}
+		return (
+			field in entry.keepaliveSent &&
+			!sameAutosaveValue(field, entry.keepaliveSent[field] as never, sentValue as never)
+		);
+	}
+
+	/** 更早的在飞请求还握着这个字段的旧值。keepalive 先成功也不能把它从待发队列拿掉。 */
+	private olderRequestStillInFlight(entry: Entry, field: AutosaveField, sentValue: unknown): boolean {
+		return Boolean(
+			entry.sending &&
+				field in entry.sending &&
+				!sameAutosaveValue(field, entry.sending[field] as never, sentValue as never),
+		);
+	}
+
+	/** #118：inFlight 期间附带发出的 keepalive 请求若在页面存活时返回，更新 confirmed 并避免重复发。 */
+	private onKeepaliveExtraSuccess(entry: Entry, sent: Partial_, task: Task) {
+		if (this.disposed || entry.discarded) return;
+		for (const field of Object.keys(sent) as AutosaveField[]) {
+			const sentValue = sent[field];
+			// 同一字段还有更早的请求在飞：先留着较新的 edits。旧响应回来后还要再发一次，
+			// 否则服务端可能先落新值再被旧请求盖掉，队列却已经当成保存完成。
+			if (this.olderRequestStillInFlight(entry, field, sentValue)) continue;
+			if (!this.hasNewerLocalValue(entry, field, sentValue)) {
+				(entry.confirmed as Record<string, unknown>)[field] = sentValue;
+			}
+			if (field in entry.edits && sameAutosaveValue(field, entry.edits[field] as never, sentValue as never)) {
+				delete entry.edits[field];
+			}
+			if (
+				field in entry.keepaliveSent &&
+				sameAutosaveValue(field, entry.keepaliveSent[field] as never, sentValue as never)
+			) {
+				delete entry.keepaliveSent[field];
+			}
+		}
+		this.maybeRekey(entry);
+		this.writeServerTask(entry, task);
+		if (!entry.inFlight && !entry.waitingForCreate) this.afterSettle(entry, true);
+	}
+
 	private onSuccess(entry: Entry, data: { task: Task } | null | typeof SKIPPED_BY_DELETE) {
 		entry.inFlight = false;
 		// 已退出 / 换了账号：缓存属于下一个人了，别写回去。
@@ -611,7 +760,19 @@ export class TaskAutosaveQueue {
 		const sent = entry.sending ?? {};
 		entry.sending = null;
 		if (entry.discarded) return;
-		Object.assign(entry.confirmed, sent);
+		for (const field of Object.keys(sent) as AutosaveField[]) {
+			const sentValue = sent[field];
+			// 旧请求回来时，本地或 keepalive 已经有更新的值：不能写回 confirmed，否则较新的编辑被跳过。
+			if (!this.hasNewerLocalValue(entry, field, sentValue)) {
+				(entry.confirmed as Record<string, unknown>)[field] = sentValue;
+			}
+			if (
+				field in entry.keepaliveSent &&
+				sameAutosaveValue(field, entry.keepaliveSent[field] as never, sentValue as never)
+			) {
+				delete entry.keepaliveSent[field];
+			}
+		}
 		this.maybeRekey(entry);
 		if (data) this.writeServerTask(entry, data.task);
 		this.afterSettle(entry, true);
@@ -627,6 +788,18 @@ export class TaskAutosaveQueue {
 		const sent = entry.sending ?? {};
 		entry.sending = null;
 		if (entry.discarded) return;
+		// 只有卸载把普通请求中止（TypeError）时才保留 keepalive 去重标记。5xx / 断网以外的明确失败必须清掉，
+		// 否则用户点「留在此页」后这些字段再也不会补发。
+		if (!this.keepKeepaliveMark(err)) {
+			for (const field of Object.keys(sent) as AutosaveField[]) {
+				if (
+					field in entry.keepaliveSent &&
+					sameAutosaveValue(field, entry.keepaliveSent[field] as never, sent[field] as never)
+				) {
+					delete entry.keepaliveSent[field];
+				}
+			}
+		}
 		if (err instanceof ApiError && err.status === 404) {
 			// 任务已经不在了（别处删了）：放弃这条的改动。
 			this.discard(entry.key);
@@ -719,13 +892,47 @@ export class TaskAutosaveQueue {
 		return out;
 	}
 
+	/** #117：导出某条临时任务还没被服务端确认的改动（不含 4xx 被拒绝的），供 401 暂存并进新建请求体。 */
+	exportTempEdits(tempId: string): Partial<AutosaveValues> {
+		const entry = this.lookup(tempId);
+		if (!entry || entry.discarded) return {};
+		return { ...entry.folded, ...(entry.sending ?? {}), ...entry.edits };
+	}
+
+	/** 临时任务未确认字段的写入序号（没有序号的字段在合并时沿用旧的「后层覆盖」）。 */
+	exportTempEditSeq(tempId: string): Record<string, number> {
+		const entry = this.lookup(tempId);
+		if (!entry || entry.discarded) return {};
+		const values = this.exportTempEdits(tempId);
+		const out: Record<string, number> = {};
+		for (const field of Object.keys(values)) {
+			const seq = entry.editSeq[field as AutosaveField];
+			if (typeof seq === "number") out[field] = seq;
+		}
+		return out;
+	}
+
 	/** 暂存失败：队列留在内存里、停止发送，beforeunload 一直拦，等同一用户重新登录。 */
-	hold(userId: string | null) {
+	hold(userId: string | null, creates: UnsavedCreateRecord[] = []) {
 		this.heldFor = { userId };
+		this.heldCreates = creates.map((record) => ({
+			...record,
+			body: { ...record.body },
+			...(record.postCreatePatch ? { postCreatePatch: { ...record.postCreatePatch } } : {}),
+		}));
 		for (const entry of this.entries.values()) {
 			if (entry.timer) clearTimeout(entry.timer);
 			entry.timer = null;
 		}
+	}
+
+	/** #117：导出因 localStorage 写不进去而留在内存里的未完成新建。 */
+	exportHeldCreates(): UnsavedCreateRecord[] {
+		return this.heldCreates.map((record) => ({
+			...record,
+			body: { ...record.body },
+			...(record.postCreatePatch ? { postCreatePatch: { ...record.postCreatePatch } } : {}),
+		}));
 	}
 
 	heldUserId(): string | null | undefined {
@@ -737,7 +944,8 @@ export class TaskAutosaveQueue {
 		const fromId = entry.tempId && findCachedTask(this.queryClient, entry.tempId) ? entry.tempId : task.id;
 		const cached = findCachedTask(this.queryClient, fromId);
 		if (!cached) return;
-		const pending = { ...entry.folded, ...entry.edits };
+		// 主请求还在飞时，增量 keepalive 可能先返回；服务端 task 仍带主请求字段的旧值，要盖上 sending。
+		const pending = { ...entry.folded, ...(entry.sending ?? {}), ...entry.edits };
 		const next: Task = {
 			...task,
 			...sanitizeClientPatch(toApiPatch(pending), task),
@@ -753,12 +961,49 @@ export class TaskAutosaveQueue {
 		if (next && values.tags) upsertTaskInCaches(this.queryClient, { ...next, tags: values.tags });
 	}
 
+	/** 卸载中止才保留去重标记；留在页面上的 5xx / 其它失败要能再发。 */
+	private keepKeepaliveMark(err: unknown): boolean {
+		return this.unloading && err instanceof TypeError;
+	}
+
+	/**
+	 * beforeunload 弹窗被取消（留在此页）后复位。在飞的请求先留着标记，等它自己的成功 / 失败处理；
+	 * 已经失败、字段回到 edits 的，清掉标记，避免下次 pagehide 把它们跳过。
+	 */
+	private releaseUnloadingAfterStay() {
+		if (this.disposed) return;
+		this.unloading = false;
+		for (const entry of this.entries.values()) {
+			if (entry.inFlight) continue;
+			for (const field of Object.keys(entry.keepaliveSent) as AutosaveField[]) {
+				if (field in entry.edits || field in entry.rejected) delete entry.keepaliveSent[field];
+			}
+		}
+	}
+
 	// ------------------------------------------------------------------ lifecycle
 
 	private installLifecycle() {
+		const markInFlightForUnload = () => {
+			this.unloading = true;
+			for (const entry of this.entries.values()) {
+				if (!entry.discarded && entry.inFlight && entry.sending) {
+					Object.assign(entry.keepaliveSent, entry.sending);
+				}
+			}
+		};
+		const resetKeepaliveDedupe = () => {
+			this.unloading = false;
+			for (const entry of this.entries.values()) entry.keepaliveSent = {};
+		};
 		const onHide = () => this.flushAll({ keepalive: true });
+		const onPageHide = () => {
+			markInFlightForUnload();
+			onHide();
+		};
 		const onVisibility = () => {
 			if (document.visibilityState === "hidden") onHide();
+			else resetKeepaliveDedupe();
 		};
 		const onBeforeUnload = (event: BeforeUnloadEvent) => {
 			// 失败过的、或还发不出去（等真实 id）的改动：提示一下；其它的直接 keepalive 发出去。
@@ -768,20 +1013,25 @@ export class TaskAutosaveQueue {
 					((entry.waitingForCreate || isAwaitingRealId(entry.key)) &&
 						(this.hasEdits(entry) || entry.inFlight || entry.waitingForCreate)),
 			);
+			markInFlightForUnload();
 			onHide();
 			// keepalive 发不了、改用普通请求（页面关掉可能被取消）的：也拦，直到普通请求成功。
 			const guarded =
 				[...this.entries.values()].some((entry) => entry.guardSeq !== null) ||
-				Boolean(this.heldFor && this.exportUnsaved().length > 0);
+				Boolean(this.heldFor && (this.exportUnsaved().length > 0 || this.heldCreates.length > 0));
 			if (!blocked && !guarded) return;
 			event.preventDefault();
 			event.returnValue = "";
+			// 选择「留在此页」时通常不会再有 pageshow / visibilitychange。真正卸载后宏任务不执行。
+			window.setTimeout(() => this.releaseUnloadingAfterStay(), 0);
 		};
-		window.addEventListener("pagehide", onHide);
+		window.addEventListener("pagehide", onPageHide);
+		window.addEventListener("pageshow", resetKeepaliveDedupe);
 		document.addEventListener("visibilitychange", onVisibility);
 		window.addEventListener("beforeunload", onBeforeUnload);
 		this.disposeLifecycle = () => {
-			window.removeEventListener("pagehide", onHide);
+			window.removeEventListener("pagehide", onPageHide);
+			window.removeEventListener("pageshow", resetKeepaliveDedupe);
 			document.removeEventListener("visibilitychange", onVisibility);
 			window.removeEventListener("beforeunload", onBeforeUnload);
 		};
@@ -790,6 +1040,7 @@ export class TaskAutosaveQueue {
 	dispose() {
 		this.disposed = true;
 		this.heldFor = null;
+		this.heldCreates = [];
 		this.disposeLifecycle?.();
 		this.disposeLifecycle = null;
 		for (const entry of this.entries.values()) if (entry.timer) clearTimeout(entry.timer);

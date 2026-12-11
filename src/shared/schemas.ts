@@ -70,10 +70,16 @@ export const listTasksQuery = z.object({
 	limit: z.coerce.number().int().min(1).max(100).optional(),
 	cursor: z.string().optional(),
 	tz: z.string().max(64).optional(),
+	/** #105：只返回当前用户收件箱项目里的任务。不传则行为与原来一致。 */
+	inbox: z.literal("1").optional(),
 });
 
 export const createTagInput = z.object({
 	name: z.string().trim().min(1).max(40),
+});
+
+export const deleteTagInput = z.object({
+	id: z.string().trim().min(1),
 });
 
 export const createTokenInput = z.object({
@@ -161,3 +167,4 @@ export type CommitAiInput = z.infer<typeof commitAiInput>;
 export type ProcessInboxInput = z.infer<typeof processInboxInput>;
 export type SaveNotificationSettingsInput = z.infer<typeof saveNotificationSettingsInput>;
 export type PushSubscriptionInput = z.infer<typeof pushSubscriptionInput>;
+export type DeleteTagInput = z.infer<typeof deleteTagInput>;

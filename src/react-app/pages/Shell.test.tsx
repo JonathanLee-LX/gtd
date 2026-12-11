@@ -11,8 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { api } from "../api";
 import { useShellContext } from "../hooks/use-shell-data";
-import { readInboxHint, writeInboxHint } from "../lib/inbox-hint";
+import { LEGACY_INBOX_PROJECT_ID_KEY } from "../lib/client-session";
 import { readSkeletonCount, writeSkeletonCount } from "../lib/skeleton";
+
+const writeInboxHint = (id: string) => localStorage.setItem(LEGACY_INBOX_PROJECT_ID_KEY, id);
+const readInboxHint = () => localStorage.getItem(LEGACY_INBOX_PROJECT_ID_KEY);
 import { listPersistedUnsaved } from "../lib/autosave-persist";
 import { getTaskAutosave, peekTaskAutosave } from "../lib/task-autosave";
 import { createAppQueryClient } from "../query-client";

@@ -111,6 +111,15 @@ export async function handleMcp(request: Request, env: McpEnv): Promise<Response
 		return new Response(null, { status: 204, headers: cors });
 	}
 	if (request.method === "GET") {
+		// Streamable HTTP 客户端用 GET 开 SSE 长连接。本服务不提供服务端推送，
+		// 规范要求此时回 405；若回一个立即结束的 200，Cursor 等客户端会
+		// 以为连接断开并高频重连（实测约 109 次/分钟），刷满 Workers 配额。
+		if (request.headers.get("accept")?.includes("text/event-stream")) {
+			return new Response("Method Not Allowed", {
+				status: 405,
+				headers: { Allow: "POST, OPTIONS", ...cors },
+			});
+		}
 		return new Response(
 			JSON.stringify({
 				name: "gtd",

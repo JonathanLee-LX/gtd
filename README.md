@@ -63,6 +63,14 @@ Worker 固定在 `aws:ap-southeast-1`（`wrangler.json` 的 `placement.region`�
 生产环境 `BETTER_AUTH_URL=https://gtd.livs.top` 写在 `wrangler.json` 的 `vars` 里（不是密钥，不要再用 `wrangler secret put` 设同名值，会冲突）。本地开发不受影响：请求来自 `localhost` / `127.0.0.1` 时始终用请求自己的 origin，`.dev.vars` 里的 `BETTER_AUTH_URL=http://localhost:5173` 也会覆盖 `vars`。
 
 
+## iOS 应用
+
+原生 SwiftUI 客户端，直接调用现网 REST，不加载网页，也不复制业务逻辑。打开、运行和验收见 [`docs/ios.md`](docs/ios.md)。
+
+```sh
+open ios/GTD.xcodeproj
+```
+
 ## 桌面壳（Tauri）
 
 原生窗口加载**现网** GTD（同源，无第二 API 基址）。本地 `dev` / 打包见 [`docs/desktop.md`](docs/desktop.md)。

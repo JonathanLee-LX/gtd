@@ -81,6 +81,8 @@
 		"test:browser": "vitest run --config vitest.browser.config.ts",
 		"desktop:dev": "tauri dev",
 		"desktop:build": "tauri build",
+		"ios:generate": "xcodegen generate --spec ios/project.yml --project ios",
+		"ios:build": "xcodebuild -project ios/GTD.xcodeproj -scheme GTD -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build",
 		"tauri": "tauri"
 	},
 	"type": "module",

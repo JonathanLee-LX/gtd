@@ -11,7 +11,7 @@ export default defineConfig({
 	plugins: [react(), tailwindcss(), cloudflare()],
 	server: {
 		watch: {
-			ignored: ["**/src-tauri/**"],
+			ignored: ["**/src-tauri/**", "**/ios/**"],
 		},
 	},
 	resolve: {

@@ -1,0 +1,80 @@
+import SwiftUI
+
+struct AICaptureSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    var onCommitted: () async -> Void
+
+    @State private var text = ""
+    @State private var drafts: [TaskDraft] = []
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextEditor(text: $text)
+                        .frame(minHeight: 120)
+                    Button("整理成任务") {
+                        Task { await parse() }
+                    }
+                    .disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } footer: {
+                    Text("用现有的 AI 接口拆成草稿，确认后再写入。客户端不会设置 source。")
+                }
+
+                if let error {
+                    Text(error).foregroundStyle(.red)
+                }
+
+                ForEach(drafts) { draft in
+                    Section(draft.title) {
+                        if let notes = draft.notes, !notes.isEmpty {
+                            Text(notes).foregroundStyle(.secondary)
+                        }
+                        Text("\(Labels.status(draft.status)) · \(Labels.priority(draft.priority))")
+                            .font(.caption)
+                        Button("写入") {
+                            Task { await commit(draft) }
+                        }
+                        .disabled(busy)
+                    }
+                }
+            }
+            .navigationTitle("智能记下")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+            .overlay {
+                if busy { ProgressView() }
+            }
+        }
+    }
+
+    private func parse() async {
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            drafts = try await model.api.parseAI(text: text)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func commit(_ draft: TaskDraft) async {
+        busy = true
+        defer { busy = false }
+        do {
+            _ = try await model.api.commitAI(draft, projectId: nil)
+            drafts.removeAll { $0.id == draft.id }
+            await onCommitted()
+            if drafts.isEmpty { dismiss() }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}

@@ -142,9 +142,16 @@ struct LoginView: View {
                 error = "这个服务器还没有配置 Google 登录。"
             }
         } label: {
-            Label("用 Google 登录", systemImage: "globe")
-                .font(.headline)
-                .frame(maxWidth: .infinity)
+            HStack(spacing: 8) {
+                Image("GoogleG")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 18, height: 18)
+                    .accessibilityHidden(true)
+                Text("用 Google 登录")
+                    .font(.headline)
+            }
+            .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
         .controlSize(.large)

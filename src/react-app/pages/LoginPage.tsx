@@ -15,6 +15,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { CircleAlertIcon, FingerprintPatternIcon } from "lucide-react";
+import { GoogleMark } from "../components/GoogleMark";
 import { api } from "../api";
 import { authClient } from "../auth-client";
 import {
@@ -215,7 +216,11 @@ export function LoginPage() {
 								disabled={busy || passkeyBusy || googleBusy}
 								onClick={() => void signInWithGoogle()}
 							>
-								{googleBusy ? <Spinner data-icon="inline-start" /> : null}
+								{googleBusy ? (
+									<Spinner data-icon="inline-start" />
+								) : (
+									<GoogleMark className="size-4" />
+								)}
 								用 Google 登录
 							</Button>
 							{passkeyAvailable ? (

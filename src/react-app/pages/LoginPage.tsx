@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,8 +31,11 @@ import { shellKeys } from "../lib/shell-keys";
 
 export function LoginPage() {
 	const navigate = useNavigate();
+	const [searchParams] = useSearchParams();
 	const queryClient = useQueryClient();
 	const [signupEnabled, setSignupEnabled] = useState(false);
+	const [googleEnabled, setGoogleEnabled] = useState(false);
+	const [googleBusy, setGoogleBusy] = useState(false);
 	const [mode, setMode] = useState<"in" | "up">("in");
 	const [name, setName] = useState("");
 	const [email, setEmail] = useState("");
@@ -74,6 +77,7 @@ export function LoginPage() {
 			.then((health) => {
 				if (cancelled) return;
 				setSignupEnabled(Boolean(health.signupEnabled));
+				setGoogleEnabled(Boolean(health.googleEnabled));
 				if (health.passkeyRpId) setPasskeyRpId(health.passkeyRpId);
 			})
 			.catch(() => {
@@ -109,6 +113,31 @@ export function LoginPage() {
 			if (autofillRef.current === controller) autofillRef.current = null;
 		};
 	}, [autofillEnabled, passkeyRpId, navigate]);
+
+	useEffect(() => {
+		if (searchParams.get("error")) {
+			setError("Google 登录没有完成。请改用已有账号，或稍后再试。");
+		}
+	}, [searchParams]);
+
+	async function signInWithGoogle() {
+		setGoogleBusy(true);
+		setError(null);
+		try {
+			const result = await authClient.signIn.social({
+				provider: "google",
+				callbackURL: "/today",
+				errorCallbackURL: "/login?error=google",
+			});
+			if (result.error) {
+				setError(result.error.message || "Google 登录失败");
+			}
+		} catch {
+			setError("Google 登录失败");
+		} finally {
+			setGoogleBusy(false);
+		}
+	}
 
 	async function signInWithPasskey() {
 		setPasskeyBusy(true);
@@ -235,6 +264,18 @@ export function LoginPage() {
 					</form>
 					{mode === "in" ? (
 						<div className="mt-4 flex flex-col gap-2">
+							{googleEnabled ? (
+								<Button
+									type="button"
+									variant="outline"
+									className="w-full"
+									disabled={busy || passkeyBusy || googleBusy}
+									onClick={() => void signInWithGoogle()}
+								>
+									{googleBusy ? <Spinner data-icon="inline-start" /> : null}
+									用 Google 登录
+								</Button>
+							) : null}
 							{passkeyAvailable ? (
 								<Button
 									type="button"

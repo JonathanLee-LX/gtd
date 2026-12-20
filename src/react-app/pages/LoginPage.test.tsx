@@ -24,7 +24,7 @@ beforeEach(() => {
 			const json = (status: number, body: unknown) =>
 				new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 			if (path === "/api/me") return meStatus === 200 ? json(200, ME) : json(meStatus, { error: "unauthorized" });
-			if (path === "/api/health") return json(200, { ok: true, signupEnabled: false });
+			if (path === "/api/health") return json(200, { ok: true, signupEnabled: false, googleEnabled: false });
 			return json(404, {});
 		}),
 	);
@@ -80,5 +80,24 @@ describe("LoginPage clears the client session (#101)", () => {
 		expect(screen.getByText("工作台")).toBeTruthy();
 		expect(readInboxHint()).toBeNull();
 		expect(client.getQueryData(["me"])).toEqual(ME);
+	});
+
+	it("shows Google sign-in only when health says it is configured", async () => {
+		meStatus = 401;
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) => {
+				const path = String(input);
+				const json = (status: number, body: unknown) =>
+					new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+				if (path === "/api/me") return json(401, { error: "unauthorized" });
+				if (path === "/api/health") return json(200, { ok: true, signupEnabled: false, googleEnabled: true });
+				return json(404, {});
+			}),
+		);
+		const client = new QueryClient();
+		renderLogin(client);
+		await act(flush);
+		expect(screen.getByRole("button", { name: "用 Google 登录" })).toBeTruthy();
 	});
 });

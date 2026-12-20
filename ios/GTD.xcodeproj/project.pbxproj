@@ -14,6 +14,7 @@
 		1FB432DFA8EDF6C986EFCB9D /* Labels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98B75910420EFF2B3EB62AE0 /* Labels.swift */; };
 		3E6E3F067925270D98B332B9 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9952BA05A2D6F63B1E0A1678 /* APIClient.swift */; };
 		5368686B2E2A00C4519A7281 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09296ACBB273F122B447B325 /* LoginView.swift */; };
+		547A2F5E3018F9FC16653B01 /* GoogleSignInSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75BE6F91FC35E6A711B9E026 /* GoogleSignInSheet.swift */; };
 		5BC12301AB750AE38E1C7D6B /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0453D1FB64C360E1D0C8AA87 /* SearchView.swift */; };
 		6306F23F96FD9145412B9A4B /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B148AD3526CBDB3A9B8C3F0 /* MainTabView.swift */; };
 		6663D51C86F55C1F836EDB8F /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBD7567ACE03618238FD3F86 /* AppModel.swift */; };
@@ -49,6 +50,7 @@
 		56C86AE32308092BB0FAECA8 /* DecodingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecodingTests.swift; sourceTree = "<group>"; };
 		5B71FD5BC3DA7D71FF3B6684 /* GTDTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = GTDTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		637584B50959D3AEB864F48F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		75BE6F91FC35E6A711B9E026 /* GoogleSignInSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleSignInSheet.swift; sourceTree = "<group>"; };
 		8BFB3A855692EB28D3EA7750 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		98B75910420EFF2B3EB62AE0 /* Labels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Labels.swift; sourceTree = "<group>"; };
 		9952BA05A2D6F63B1E0A1678 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
@@ -73,6 +75,7 @@
 				9952BA05A2D6F63B1E0A1678 /* APIClient.swift */,
 				CBD7567ACE03618238FD3F86 /* AppModel.swift */,
 				637584B50959D3AEB864F48F /* Assets.xcassets */,
+				75BE6F91FC35E6A711B9E026 /* GoogleSignInSheet.swift */,
 				303BDB662E1CCF7C213BE4BF /* GTDApp.swift */,
 				98B75910420EFF2B3EB62AE0 /* Labels.swift */,
 				09296ACBB273F122B447B325 /* LoginView.swift */,
@@ -206,6 +209,7 @@
 				3E6E3F067925270D98B332B9 /* APIClient.swift in Sources */,
 				6663D51C86F55C1F836EDB8F /* AppModel.swift in Sources */,
 				7DC0DC45084B6A7C38F143AB /* GTDApp.swift in Sources */,
+				547A2F5E3018F9FC16653B01 /* GoogleSignInSheet.swift in Sources */,
 				1FB432DFA8EDF6C986EFCB9D /* Labels.swift in Sources */,
 				5368686B2E2A00C4519A7281 /* LoginView.swift in Sources */,
 				6306F23F96FD9145412B9A4B /* MainTabView.swift in Sources */,

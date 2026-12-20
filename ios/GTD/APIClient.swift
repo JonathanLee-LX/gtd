@@ -74,6 +74,26 @@ actor APIClient {
         try await sendVoid("/api/auth/sign-out", method: "POST", json: [:])
     }
 
+    func googleAuthorizationURL() async throws -> URL {
+        let start: SocialSignInStart = try await send("/api/auth/sign-in/social", method: "POST", json: [
+            "provider": "google",
+            "callbackURL": "/today",
+            "errorCallbackURL": "/login?error=google",
+            "disableRedirect": true,
+        ])
+        guard let url = URL(string: start.url) else {
+            throw APIClientError.server("Google 登录地址无效", 0)
+        }
+        return url
+    }
+
+    func adoptCookies(_ cookies: [HTTPCookie]) {
+        let storage = HTTPCookieStorage.shared
+        for cookie in cookies {
+            storage.setCookie(cookie)
+        }
+    }
+
     func projects() async throws -> [Project] {
         let page: ItemList<Project> = try await get("/api/projects")
         return page.items
@@ -344,10 +364,13 @@ actor APIClient {
             throw APIClientError.transport("没有收到服务器响应")
         }
         if (200..<300).contains(http.statusCode) { return }
-        if http.statusCode == 401 { throw APIClientError.unauthorized }
         var message = "请求失败 (\(http.statusCode))"
         if decodeJSON, let body = try? decoder.decode(APIErrorBody.self, from: data) {
             message = body.message ?? body.error ?? message
+        }
+        // 登录失败也是 401，但要把服务端的具体原因留给登录页。只有没有正文时才当成未登录。
+        if http.statusCode == 401 && message == "请求失败 (401)" {
+            throw APIClientError.unauthorized
         }
         throw APIClientError.server(message, http.statusCode)
     }

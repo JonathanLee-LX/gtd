@@ -10,6 +10,7 @@ struct LoginView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var showServer = false
+    @State private var showGoogle = false
 
     private enum Mode { case signIn, signUp }
 
@@ -53,6 +54,10 @@ struct LoginView: View {
                             error = nil
                         }
                     }
+
+                    if mode == .signIn && model.googleEnabled {
+                        Button("用 Google 登录") { showGoogle = true }
+                    }
                 }
 
                 Section {
@@ -78,6 +83,12 @@ struct LoginView: View {
                 if busy { ProgressView() }
             }
             .onAppear { server = model.baseURL.absoluteString }
+            .sheet(isPresented: $showGoogle) {
+                GoogleSignInSheet(
+                    onFinished: {},
+                    onFailed: { message in error = message }
+                )
+            }
         }
     }
 

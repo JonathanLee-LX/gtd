@@ -22,6 +22,9 @@ struct RootView: View {
                         Task { await model.bootstrap() }
                     }
                     .buttonStyle(.borderedProminent)
+                    Button("更换服务器") {
+                        model.phase = .signedOut
+                    }
                 }
             }
         }

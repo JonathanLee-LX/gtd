@@ -15,6 +15,12 @@ struct HealthResponse: Codable {
     var ok: Bool
     var signupEnabled: Bool
     var passkeyRpId: String?
+    var googleEnabled: Bool?
+}
+
+struct SocialSignInStart: Codable {
+    var url: String
+    var redirect: Bool?
 }
 
 struct Tag: Codable, Hashable, Identifiable {
@@ -88,7 +94,7 @@ struct UploadTicket: Codable {
     var expiresAt: String
 }
 
-struct TaskDraft: Codable, Hashable, Identifiable {
+struct TaskDraft: Codable, Hashable {
     var title: String
     var notes: String?
     var status: String
@@ -96,8 +102,16 @@ struct TaskDraft: Codable, Hashable, Identifiable {
     var dueAt: String?
     var waitingOn: String?
     var tagNames: [String]
+}
 
-    var id: String { title + (dueAt ?? "") + status }
+struct DraftRow: Identifiable, Hashable {
+    let id: UUID
+    var draft: TaskDraft
+
+    init(draft: TaskDraft) {
+        self.id = UUID()
+        self.draft = draft
+    }
 }
 
 struct APIToken: Codable, Hashable, Identifiable {

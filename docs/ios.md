@@ -2,11 +2,13 @@
 
 iOS v1 是原生 SwiftUI 客户端，直接调用现网 REST（`https://gtd.livs.top`）。它不加载网页，也不复制 `TaskService`。业务规则仍只在 Worker 的 service 里。
 
-客户端不能设置 `source`。登录走 Better Auth 的邮箱密码会话，和浏览器一样；服务端把这类请求记成 `human`。不要改用 MCP Token 登录：Token 入口的 `source` 是 `mcp`。
+客户端不能设置 `source`。登录走 Better Auth 的会话，和浏览器一样；服务端把这类请求记成 `human`。不要改用 MCP Token 登录：Token 入口的 `source` 是 `mcp`。
+
+邮箱密码始终可用。服务器配置了 `GOOGLE_CLIENT_ID` 和 `GOOGLE_CLIENT_SECRET` 之后，登录页会出现「用 Google 登录」。Google 登录在应用内打开授权页，成功后把同一份会话 cookie 交给后续请求。公开注册关闭时，Google 只能进入已经存在的账号。
 
 ## 能做什么
 
-- 登录、保持会话、退出
+- 邮箱密码登录、Google 登录、保持会话、退出
 - 今日焦点、收件箱、下一步、已安排、等待、将来
 - 项目、搜索（含 `@` 情境标签）、周回顾
 - 任务详情自动保存、完成、删除

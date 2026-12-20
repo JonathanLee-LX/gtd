@@ -16,6 +16,7 @@ final class AppModel {
     var projects: [Project] = []
     var tags: [Tag] = []
     var signupEnabled = false
+    var googleEnabled = false
     var alertMessage: String?
     var baseURL: URL
 
@@ -40,6 +41,7 @@ final class AppModel {
         do {
             let health = try await api.health()
             signupEnabled = health.signupEnabled
+            googleEnabled = health.googleEnabled ?? false
         } catch {
             // 健康检查失败不挡会话恢复；真正的网络错误会在 me() 里出现。
         }
@@ -81,6 +83,14 @@ final class AppModel {
 
     func signUp(name: String, email: String, password: String) async throws {
         try await api.signUp(name: name, email: email, password: password)
+        let profile = try await api.me()
+        me = profile
+        phase = .signedIn
+        await refreshShell()
+    }
+
+    func finishGoogleSignIn(cookies: [HTTPCookie]) async throws {
+        await api.adoptCookies(cookies)
         let profile = try await api.me()
         me = profile
         phase = .signedIn

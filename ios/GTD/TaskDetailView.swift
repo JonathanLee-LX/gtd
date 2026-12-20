@@ -227,6 +227,7 @@ struct TaskDetailView: View {
         do {
             let loadedTask = try await model.api.task(id: taskID)
             apply(loadedTask)
+            loaded = true
             async let parentList = model.api.tasks()
             async let activityList = model.api.activity(taskId: taskID)
             async let attachmentList = model.api.attachments(taskId: taskID)
@@ -235,7 +236,6 @@ struct TaskDetailView: View {
             let files = try await attachmentList
             attachments = files.items
             usage = files.usage
-            loaded = true
         } catch {
             model.handle(error)
         }
@@ -302,9 +302,15 @@ struct TaskDetailView: View {
             return
         }
         saveState = "保存中…"
+        let submitted = currentDraftFingerprint()
         do {
             let updated = try await model.api.updateTask(id: task.id, body: body)
-            apply(updated)
+            self.task = updated
+            if currentDraftFingerprint() == submitted {
+                apply(updated)
+            } else {
+                scheduleTextSave()
+            }
             saveState = "已保存"
             activities = (try? await model.api.activity(taskId: task.id)) ?? activities
         } catch {
@@ -331,6 +337,8 @@ struct TaskDetailView: View {
         await saveNow()
         do {
             _ = try await model.api.completeTask(id: taskID)
+            loaded = false
+            saveTask?.cancel()
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             dismiss()
         } catch {
@@ -338,8 +346,24 @@ struct TaskDetailView: View {
         }
     }
 
+    private func currentDraftFingerprint() -> String {
+        [
+            title,
+            notes,
+            status.rawValue,
+            priority.rawValue,
+            projectId,
+            dueAt,
+            waitingOn,
+            parentId,
+            selectedTagIDs.sorted().joined(separator: ","),
+        ].joined(separator: "\u{1e}")
+    }
+
     private func deleteTask() async {
         do {
+            loaded = false
+            saveTask?.cancel()
             try await model.api.deleteTask(id: taskID)
             dismiss()
         } catch {

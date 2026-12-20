@@ -4,9 +4,11 @@ import { getAuthenticatorName, passkey } from "@better-auth/passkey";
 import { schema } from "../../db/schema";
 import type { AppDatabase } from "../../db/client";
 import { ensureInbox } from "../services/ensure-inbox";
+import { resolveGoogleAuth, type GoogleAuthEnv } from "./google-auth";
 import { resolvePasskeyConfig, type PasskeyEnv } from "./passkey";
 
-export type WorkerEnv = PasskeyEnv & {
+export type WorkerEnv = PasskeyEnv &
+	GoogleAuthEnv & {
 	DB: D1Database;
 	AI: Ai;
 	/** 静态资源（dist/client）。run_worker_first 全开后由 Worker 转发，见 index.ts。 */
@@ -24,6 +26,12 @@ export type WorkerEnv = PasskeyEnv & {
 	VAPID_PRIVATE_KEY?: string;
 	/** `mailto:` 或 `https:` URL，写进 VAPID JWT 的 sub。 */
 	VAPID_SUBJECT?: string;
+	/**
+	 * Google 登录。两项都放 `.dev.vars` / Worker secrets，不要写进 wrangler.json。
+	 * 回调地址是 `{BETTER_AUTH_URL}/api/auth/callback/google`。
+	 */
+	GOOGLE_CLIENT_ID?: string;
+	GOOGLE_CLIENT_SECRET?: string;
 };
 
 /** Signup is off unless ALLOW_SIGNUP is explicitly "true" or "1". */
@@ -63,14 +71,36 @@ export function createAuth(env: WorkerEnv, db: AppDatabase, origin: string) {
 	const baseURL = resolveAuthBaseURL(env, origin);
 	const passkeyConfig = resolvePasskeyConfig(env);
 	const trustedOrigins = resolveTrustedOrigins(baseURL, passkeyConfig.origin);
+	const google = resolveGoogleAuth(env);
+	const signupEnabled = isSignupEnabled(env);
 	return betterAuth({
 		secret: env.BETTER_AUTH_SECRET,
 		baseURL,
 		trustedOrigins,
 		emailAndPassword: {
 			enabled: true,
-			disableSignUp: !isSignupEnabled(env),
+			disableSignUp: !signupEnabled,
 			minPasswordLength: 8,
+		},
+		...(google
+			? {
+					socialProviders: {
+						google: {
+							clientId: google.clientId,
+							clientSecret: google.clientSecret,
+							// 公开注册关闭时，Google 只能登录或关联已有账号，不能新建用户。
+							disableImplicitSignUp: !signupEnabled,
+						},
+					},
+				}
+			: {}),
+		account: {
+			accountLinking: {
+				enabled: true,
+				// 本站邮箱注册从不发验证信，本地 emailVerified 一直是 false。
+				// Google 返回已验证邮箱时，允许关联到同一邮箱的已有账号。
+				requireLocalEmailVerified: false,
+			},
 		},
 		plugins: [
 			passkey({

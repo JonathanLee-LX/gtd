@@ -6,7 +6,7 @@ struct AICaptureSheet: View {
     var onCommitted: () async -> Void
 
     @State private var text = ""
-    @State private var drafts: [TaskDraft] = []
+    @State private var drafts: [DraftRow] = []
     @State private var busy = false
     @State private var error: String?
 
@@ -28,15 +28,15 @@ struct AICaptureSheet: View {
                     Text(error).foregroundStyle(.red)
                 }
 
-                ForEach(drafts) { draft in
-                    Section(draft.title) {
-                        if let notes = draft.notes, !notes.isEmpty {
+                ForEach(drafts) { row in
+                    Section(row.draft.title) {
+                        if let notes = row.draft.notes, !notes.isEmpty {
                             Text(notes).foregroundStyle(.secondary)
                         }
-                        Text("\(Labels.status(draft.status)) · \(Labels.priority(draft.priority))")
+                        Text("\(Labels.status(row.draft.status)) · \(Labels.priority(row.draft.priority))")
                             .font(.caption)
                         Button("写入") {
-                            Task { await commit(draft) }
+                            Task { await commit(row) }
                         }
                         .disabled(busy)
                     }
@@ -59,18 +59,18 @@ struct AICaptureSheet: View {
         error = nil
         defer { busy = false }
         do {
-            drafts = try await model.api.parseAI(text: text)
+            drafts = try await model.api.parseAI(text: text).map(DraftRow.init(draft:))
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    private func commit(_ draft: TaskDraft) async {
+    private func commit(_ row: DraftRow) async {
         busy = true
         defer { busy = false }
         do {
-            _ = try await model.api.commitAI(draft, projectId: nil)
-            drafts.removeAll { $0.id == draft.id }
+            _ = try await model.api.commitAI(row.draft, projectId: nil)
+            drafts.removeAll { $0.id == row.id }
             await onCommitted()
             if drafts.isEmpty { dismiss() }
         } catch {

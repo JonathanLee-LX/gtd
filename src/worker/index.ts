@@ -3,6 +3,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { createDb } from "../db/client";
 import { AppError } from "./lib/errors";
 import { createAuth, isSignupEnabled } from "./lib/auth";
+import { isGoogleAuthEnabled } from "./lib/google-auth";
 import { legacyHostRedirect } from "./lib/canonical-host";
 import { resolvePasskeyConfig } from "./lib/passkey";
 import { handleMcp } from "./mcp/handler";
@@ -43,6 +44,7 @@ app.get("/api/health", (c) =>
 		name: "gtd",
 		signupEnabled: isSignupEnabled(c.env),
 		passkeyRpId: resolvePasskeyConfig(c.env).rpID,
+		googleEnabled: isGoogleAuthEnabled(c.env),
 	}),
 );
 

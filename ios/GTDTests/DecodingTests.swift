@@ -36,6 +36,14 @@ final class DecodingTests: XCTestCase {
         XCTAssertEqual(Labels.due("2026-12-21", today: "2026-12-20"), "12-21")
     }
 
+    func testHealthDecodesGoogleFlag() throws {
+        let json = """
+        {"ok":true,"signupEnabled":false,"passkeyRpId":"gtd.livs.top","googleEnabled":true}
+        """.data(using: .utf8)!
+        let health = try JSONDecoder().decode(HealthResponse.self, from: json)
+        XCTAssertEqual(health.googleEnabled, true)
+    }
+
     func testCreatePayloadMustNotCarrySource() {
         var body: [String: Any] = ["title": "买牛奶", "status": "inbox", "source": "human"]
         body.removeValue(forKey: "source")

@@ -31,6 +31,7 @@ struct TaskDetailView: View {
     @State private var previewImage: UIImage?
     @State private var saveTask: Task<Void, Never>?
     @State private var loaded = false
+    @State private var deleting = false
 
     var body: some View {
         Form {
@@ -176,6 +177,7 @@ struct TaskDetailView: View {
                     Button("删除", role: .destructive) {
                         Task { await deleteTask() }
                     }
+                    .disabled(deleting)
                 }
             } else {
                 ProgressView("打开任务…")
@@ -361,14 +363,22 @@ struct TaskDetailView: View {
     }
 
     private func deleteTask() async {
+        // 连点会发出第二次 DELETE。第一次成功后，第二次会 404；
+        // 若把这次失败当成任务还在，就会重新打开自动保存并 PATCH 已删除的任务。
+        guard !deleting else { return }
+        deleting = true
         // 删除进行中先停自动保存，避免和 DELETE 抢同一条任务。
-        // 删除失败时任务还在，必须重新打开自动保存，并补上刚才取消的那次保存。
         saveTask?.cancel()
         loaded = false
         do {
             try await model.api.deleteTask(id: taskID)
             dismiss()
+        } catch let error as APIClientError where error.isNotFound {
+            // 任务已经不在了，按删除成功处理，不要再保存。
+            dismiss()
         } catch {
+            // 删除失败时任务还在，必须重新打开自动保存，并补上刚才取消的那次保存。
+            deleting = false
             loaded = true
             scheduleTextSave()
             model.handle(error)

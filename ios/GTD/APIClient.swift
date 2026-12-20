@@ -18,6 +18,11 @@ enum APIClientError: LocalizedError {
         if case .server(_, let status) = self { return status == 401 }
         return false
     }
+
+    var isNotFound: Bool {
+        if case .server(_, let status) = self { return status == 404 }
+        return false
+    }
 }
 
 actor APIClient {

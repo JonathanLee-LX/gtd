@@ -361,12 +361,16 @@ struct TaskDetailView: View {
     }
 
     private func deleteTask() async {
+        // 删除进行中先停自动保存，避免和 DELETE 抢同一条任务。
+        // 删除失败时任务还在，必须重新打开自动保存，并补上刚才取消的那次保存。
+        saveTask?.cancel()
+        loaded = false
         do {
-            loaded = false
-            saveTask?.cancel()
             try await model.api.deleteTask(id: taskID)
             dismiss()
         } catch {
+            loaded = true
+            scheduleTextSave()
             model.handle(error)
         }
     }

@@ -97,9 +97,11 @@ export function createAuth(env: WorkerEnv, db: AppDatabase, origin: string) {
 		account: {
 			accountLinking: {
 				enabled: true,
-				// 本站邮箱注册从不发验证信，本地 emailVerified 一直是 false。
-				// Google 返回已验证邮箱时，允许关联到同一邮箱的已有账号。
-				requireLocalEmailVerified: false,
+				// 公开注册打开时，必须等本地邮箱已验证才关联，避免别人先用同一邮箱注册，
+				// 再把真正邮箱主人的 Google 登录接到那个账号上。
+				// 注册关闭时没有这条抢注路径；本站又不发验证信，已有账号的
+				// emailVerified 仍是 false，所以这时允许 Google 关联到同一已验证邮箱。
+				requireLocalEmailVerified: signupEnabled,
 			},
 		},
 		plugins: [

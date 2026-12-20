@@ -76,7 +76,9 @@ private struct GoogleAuthWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let webView = WKWebView(frame: .zero)
         webView.navigationDelegate = context.coordinator
-        webView.load(URLRequest(url: startURL))
+        // sign-in/social 的 state cookie 在 URLSession 的 cookie 罐里。
+        // 回调发生在 WKWebView，必须先把这份 cookie 拷进去，否则 Better Auth 会判定 state 不匹配。
+        context.coordinator.loadAfterCopyingAPICookies(webView, startURL: startURL)
         return webView
     }
 
@@ -92,15 +94,35 @@ private struct GoogleAuthWebView: UIViewRepresentable {
             self.onResult = onResult
         }
 
+        func loadAfterCopyingAPICookies(_ webView: WKWebView, startURL: URL) {
+            let cookies = (HTTPCookieStorage.shared.cookies ?? []).filter { cookie in
+                Self.matches(cookie, host: apiHost)
+            }
+            let store = webView.configuration.websiteDataStore.httpCookieStore
+            Task { @MainActor in
+                for cookie in cookies {
+                    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                        store.setCookie(cookie) { continuation.resume() }
+                    }
+                }
+                webView.load(URLRequest(url: startURL))
+            }
+        }
+
+        private static func matches(_ cookie: HTTPCookie, host: String) -> Bool {
+            let domain = cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            return cookie.domain == host
+                || cookie.domain == ".\(host)"
+                || host.hasSuffix(domain)
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard let url = webView.url, !finished else { return }
             if url.path == "/today" || url.path.hasPrefix("/today/") {
                 finished = true
                 webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
                     let relevant = cookies.filter { cookie in
-                        cookie.domain == self.apiHost
-                            || cookie.domain == ".\(self.apiHost)"
-                            || self.apiHost.hasSuffix(cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")))
+                        Self.matches(cookie, host: self.apiHost)
                     }
                     self.onResult(.success(relevant))
                 }

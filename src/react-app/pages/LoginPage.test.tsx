@@ -82,7 +82,15 @@ describe("LoginPage clears the client session (#101)", () => {
 		expect(client.getQueryData(["me"])).toEqual(ME);
 	});
 
-	it("shows Google sign-in only when health says it is configured", async () => {
+	it("shows Google sign-in even before the server has credentials", async () => {
+		meStatus = 401;
+		const client = new QueryClient();
+		renderLogin(client);
+		await act(flush);
+		expect(screen.getByRole("button", { name: "用 Google 登录" })).toBeTruthy();
+	});
+
+	it("still shows Google sign-in when health says it is configured", async () => {
 		meStatus = 401;
 		vi.stubGlobal(
 			"fetch",

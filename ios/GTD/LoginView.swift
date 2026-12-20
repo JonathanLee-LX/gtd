@@ -129,9 +129,13 @@ struct LoginView: View {
             .controlSize(.large)
             .disabled(!canSubmit)
 
-            if mode == .signIn && model.googleEnabled {
+            if mode == .signIn {
                 Button {
-                    showGoogle = true
+                    if model.googleEnabled {
+                        showGoogle = true
+                    } else {
+                        error = "这个服务器还没有配置 Google 登录。"
+                    }
                 } label: {
                     Label("用 Google 登录", systemImage: "globe")
                         .font(.headline)

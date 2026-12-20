@@ -121,6 +121,10 @@ export function LoginPage() {
 	}, [searchParams]);
 
 	async function signInWithGoogle() {
+		if (!googleEnabled) {
+			setError("这个服务器还没有配置 Google 登录。");
+			return;
+		}
 		setGoogleBusy(true);
 		setError(null);
 		try {
@@ -264,18 +268,16 @@ export function LoginPage() {
 					</form>
 					{mode === "in" ? (
 						<div className="mt-4 flex flex-col gap-2">
-							{googleEnabled ? (
-								<Button
-									type="button"
-									variant="outline"
-									className="w-full"
-									disabled={busy || passkeyBusy || googleBusy}
-									onClick={() => void signInWithGoogle()}
-								>
-									{googleBusy ? <Spinner data-icon="inline-start" /> : null}
-									用 Google 登录
-								</Button>
-							) : null}
+							<Button
+								type="button"
+								variant="outline"
+								className="w-full"
+								disabled={busy || passkeyBusy || googleBusy}
+								onClick={() => void signInWithGoogle()}
+							>
+								{googleBusy ? <Spinner data-icon="inline-start" /> : null}
+								用 Google 登录
+							</Button>
 							{passkeyAvailable ? (
 								<Button
 									type="button"

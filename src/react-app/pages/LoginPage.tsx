@@ -206,6 +206,40 @@ export function LoginPage() {
 					<CardDescription>同一套任务，网页和 MCP 都能读写。</CardDescription>
 				</CardHeader>
 				<CardContent>
+					{mode === "in" ? (
+						<div className="mb-5 flex flex-col gap-3">
+							<Button
+								type="button"
+								className="w-full"
+								disabled={busy || passkeyBusy || googleBusy}
+								onClick={() => void signInWithGoogle()}
+							>
+								{googleBusy ? <Spinner data-icon="inline-start" /> : null}
+								用 Google 登录
+							</Button>
+							{passkeyAvailable ? (
+								<Button
+									type="button"
+									variant="outline"
+									className="w-full"
+									disabled={busy || passkeyBusy}
+									onClick={() => void signInWithPasskey()}
+								>
+									{passkeyBusy ? (
+										<Spinner data-icon="inline-start" />
+									) : (
+										<FingerprintPatternIcon data-icon="inline-start" />
+									)}
+									用通行密钥登录
+								</Button>
+							) : null}
+							<div className="flex items-center gap-3 text-xs text-muted-foreground">
+								<span className="h-px flex-1 bg-border" />
+								或使用邮箱
+								<span className="h-px flex-1 bg-border" />
+							</div>
+						</div>
+					) : null}
 					{/* 真实 <form> 提交 + name/autocomplete：浏览器才会提示保存密码、下次自动填充（#82）。 */}
 					<form method="post" onSubmit={submit} className="flex flex-col gap-5">
 						<FieldGroup>
@@ -261,42 +295,13 @@ export function LoginPage() {
 								<AlertDescription>{error}</AlertDescription>
 							</Alert>
 						) : null}
-						<Button type="submit" disabled={busy} className="w-full">
+						<Button type="submit" variant={mode === "in" ? "outline" : "default"} disabled={busy} className="w-full">
 							{busy ? <Spinner data-icon="inline-start" /> : null}
-							{mode === "in" ? "进入工作台" : "创建账号"}
+							{mode === "in" ? "用邮箱登录" : "创建账号"}
 						</Button>
 					</form>
-					{mode === "in" ? (
-						<div className="mt-4 flex flex-col gap-2">
-							<Button
-								type="button"
-								variant="outline"
-								className="w-full"
-								disabled={busy || passkeyBusy || googleBusy}
-								onClick={() => void signInWithGoogle()}
-							>
-								{googleBusy ? <Spinner data-icon="inline-start" /> : null}
-								用 Google 登录
-							</Button>
-							{passkeyAvailable ? (
-								<Button
-									type="button"
-									variant="outline"
-									className="w-full"
-									disabled={busy || passkeyBusy}
-									onClick={() => void signInWithPasskey()}
-								>
-									{passkeyBusy ? (
-										<Spinner data-icon="inline-start" />
-									) : (
-										<FingerprintPatternIcon data-icon="inline-start" />
-									)}
-									用通行密钥登录
-								</Button>
-							) : (
-								<p className="text-center text-xs text-muted-foreground">{PASSKEY_HOST_HINT}</p>
-							)}
-						</div>
+					{mode === "in" && !passkeyAvailable ? (
+						<p className="mt-4 text-center text-xs text-muted-foreground">{PASSKEY_HOST_HINT}</p>
 					) : null}
 				</CardContent>
 				{signupEnabled ? (

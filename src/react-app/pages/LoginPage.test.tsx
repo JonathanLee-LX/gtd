@@ -87,7 +87,9 @@ describe("LoginPage clears the client session (#101)", () => {
 		const client = new QueryClient();
 		renderLogin(client);
 		await act(flush);
-		expect(screen.getByRole("button", { name: "用 Google 登录" })).toBeTruthy();
+		const google = screen.getByRole("button", { name: "用 Google 登录" });
+		const email = screen.getByRole("button", { name: "用邮箱登录" });
+		expect(google.compareDocumentPosition(email) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	});
 
 	it("still shows Google sign-in when health says it is configured", async () => {

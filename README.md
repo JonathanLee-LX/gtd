@@ -45,7 +45,7 @@ Worker 固定在 `aws:ap-southeast-1`（`wrangler.json` 的 `placement.region`�
 
 **登录只能在 https://gtd.livs.top 上进行**：workers.dev 旧地址和 Cloudflare 预览地址（`<版本>-gtd.<子域>.workers.dev`）上登录不可用（不在 trustedOrigins 里），请改用 gtd.livs.top。
 
-Google 登录要同时配置 `GOOGLE_CLIENT_ID` 和 `GOOGLE_CLIENT_SECRET`（本地放 `.dev.vars`，生产用 `wrangler secret put`）。Google Cloud 里的授权回调是 `https://gtd.livs.top/api/auth/callback/google`，本地再加 `http://localhost:5173/api/auth/callback/google`。没配这两项时，登录页仍显示「用 Google 登录」，点下去会说明还没有配置。公开注册关闭时，Google 只能登录已经存在的账号。这时已有账号的本地邮箱即使还没验证，只要 Google 返回同一已验证邮箱，也会关联进去。公开注册打开时，本地邮箱必须已经验证，Google 才会关联到已有账号。桌面壳加载的是同一张网页，所以也会出现这个按钮。
+Google 登录要同时配置 `GOOGLE_CLIENT_ID` 和 `GOOGLE_CLIENT_SECRET`（本地放 `.dev.vars`，生产用 `wrangler secret put`）。Google Cloud 里的授权回调是 `https://gtd.livs.top/api/auth/callback/google`，本地再加 `http://localhost:5173/api/auth/callback/google`。登录页把「用 Google 登录」放在最上面，作为主要登录方式，邮箱登录留在下面。没配这两项时，点 Google 按钮会说明还没有配置。公开注册关闭时，Google 只能登录已经存在的账号。这时已有账号的本地邮箱即使还没验证，只要 Google 返回同一已验证邮箱，也会关联进去。公开注册打开时，本地邮箱必须已经验证，Google 才会关联到已有账号。桌面壳加载的是同一张网页，所以也会出现这个按钮。
 
 产品内 AI 走 Cloudflare Workers AI（`wrangler.json` 里已绑定 `AI`），不需要外部 API key。模型在 `src/worker/services/ai.ts` 的 `AI_MODEL` 常量里可换。
 

@@ -29,13 +29,19 @@ struct LoginView: View {
                         .pickerStyle(.segmented)
                         .onChange(of: mode) { _, _ in error = nil }
                     }
-                    formCard
+                    if mode == .signIn {
+                        googleButton
+                    }
                     if let error {
                         Text(error)
                             .font(.footnote)
                             .foregroundStyle(.red)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    if mode == .signIn {
+                        divider("或使用邮箱")
+                    }
+                    formCard
                     actions
                     serverControls
                 }
@@ -69,7 +75,7 @@ struct LoginView: View {
                 .accessibilityHidden(true)
             Text("GTD")
                 .font(.largeTitle.bold())
-            Text(mode == .signIn ? "登录后继续处理今天的事" : "注册后开始整理任务")
+            Text(mode == .signIn ? "用 Google 登录，继续处理今天的事" : "注册后开始整理任务")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             HStack(spacing: 8) {
@@ -116,35 +122,43 @@ struct LoginView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
-    private var actions: some View {
-        VStack(spacing: 12) {
-            Button {
-                Task { await submit() }
-            } label: {
-                Text(mode == .signIn ? "登录" : "注册")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
+    private var googleButton: some View {
+        Button {
+            if model.googleEnabled {
+                showGoogle = true
+            } else {
+                error = "这个服务器还没有配置 Google 登录。"
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(!canSubmit)
+        } label: {
+            Label("用 Google 登录", systemImage: "globe")
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .disabled(busy)
+    }
 
-            if mode == .signIn {
-                Button {
-                    if model.googleEnabled {
-                        showGoogle = true
-                    } else {
-                        error = "这个服务器还没有配置 Google 登录。"
-                    }
-                } label: {
-                    Label("用 Google 登录", systemImage: "globe")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .disabled(busy)
-            }
+    private var actions: some View {
+        Button {
+            Task { await submit() }
+        } label: {
+            Text(mode == .signIn ? "用邮箱登录" : "注册")
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+        }
+        .modifier(EmailSubmitStyle(prominent: mode == .signUp))
+        .controlSize(.large)
+        .disabled(!canSubmit)
+    }
+
+    private func divider(_ title: String) -> some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(Color(.separator)).frame(height: 1)
+            Text(title)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Rectangle().fill(Color(.separator)).frame(height: 1)
         }
     }
 
@@ -223,6 +237,18 @@ struct LoginView: View {
             }
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+private struct EmailSubmitStyle: ViewModifier {
+    let prominent: Bool
+
+    func body(content: Content) -> some View {
+        if prominent {
+            content.buttonStyle(.borderedProminent)
+        } else {
+            content.buttonStyle(.bordered)
         }
     }
 }

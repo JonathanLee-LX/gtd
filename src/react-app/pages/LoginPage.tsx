@@ -1,20 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardFooter,
-	CardHeader,
-	CardTitle,
-} from "@/components/ui/card";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { CircleAlertIcon, FingerprintPatternIcon } from "lucide-react";
+import { FingerprintPatternIcon } from "lucide-react";
 import { api } from "../api";
 import { authClient } from "../auth-client";
 import {
@@ -184,136 +175,114 @@ export function LoginPage() {
 
 	if (checkingSession) {
 		return (
-			<div className="flex min-h-svh items-center justify-center gap-3 bg-muted/40 text-muted-foreground">
+			<div className="flex min-h-svh items-center justify-center bg-background text-muted-foreground">
 				<Spinner />
-				检查登录状态…
 			</div>
 		);
 	}
 
 	return (
-		<div className="flex min-h-svh items-center justify-center bg-muted/40 p-6">
-			<Card className="w-full max-w-md">
-				<CardHeader>
-					<p className="text-xs font-medium tracking-[0.2em] text-muted-foreground">
-						PERSONAL GTD
-					</p>
-					<CardTitle>进入工作台</CardTitle>
-					<CardDescription>同一套任务，网页和 MCP 都能读写。</CardDescription>
-				</CardHeader>
-				<CardContent>
-					{/* 真实 <form> 提交 + name/autocomplete：浏览器才会提示保存密码、下次自动填充（#82）。 */}
-					<form method="post" onSubmit={submit} className="flex flex-col gap-5">
-						<FieldGroup>
-							{mode === "up" ? (
-								<Field>
-									<FieldLabel htmlFor="name">名字</FieldLabel>
-									<Input
-										id="name"
-										name="name"
-										autoComplete="name"
-										placeholder="怎么称呼你"
-										value={name}
-										onChange={(event) => setName(event.target.value)}
-									/>
-								</Field>
-							) : null}
+		<div className="flex min-h-svh items-center justify-center bg-background p-6">
+			<div className="w-full max-w-sm">
+				<h1 className="mb-6 text-2xl font-semibold tracking-tight">
+					{mode === "in" ? "登录" : "注册"}
+				</h1>
+				{/* 真实 <form> 提交 + name/autocomplete：浏览器才会提示保存密码、下次自动填充（#82）。 */}
+				<form method="post" onSubmit={submit} className="flex flex-col gap-4">
+					<FieldGroup>
+						{mode === "up" ? (
 							<Field>
-								<FieldLabel htmlFor="email">邮箱</FieldLabel>
+								<FieldLabel htmlFor="name">名字</FieldLabel>
 								<Input
-									id="email"
-									name="email"
-									placeholder="you@example.com"
-									type="email"
-									inputMode="email"
-									autoCapitalize="none"
-									spellCheck={false}
-									// 浏览器据此保存 / 自动填充账号；webauthn 让通行密钥出现在同一个下拉里（#81）。
-									autoComplete="username webauthn"
-									value={email}
-									onChange={(event) => setEmail(event.target.value)}
-									required
+									id="name"
+									name="name"
+									autoComplete="name"
+									value={name}
+									onChange={(event) => setName(event.target.value)}
 								/>
 							</Field>
-							<Field>
-								<FieldLabel htmlFor="password">密码</FieldLabel>
-								<Input
-									id="password"
-									name="password"
-									placeholder="至少 8 位"
-									type="password"
-									autoComplete={mode === "in" ? "current-password" : "new-password"}
-									value={password}
-									onChange={(event) => setPassword(event.target.value)}
-									required
-									minLength={8}
-								/>
-							</Field>
-						</FieldGroup>
-						{error ? (
-							<Alert variant="destructive">
-								<CircleAlertIcon />
-								<AlertTitle>无法继续</AlertTitle>
-								<AlertDescription>{error}</AlertDescription>
-							</Alert>
 						) : null}
-						<Button type="submit" disabled={busy} className="w-full">
-							{busy ? <Spinner data-icon="inline-start" /> : null}
-							{mode === "in" ? "进入工作台" : "创建账号"}
-						</Button>
-					</form>
-					{mode === "in" ? (
-						<div className="mt-4 flex flex-col gap-2">
-							{googleEnabled ? (
-								<Button
-									type="button"
-									variant="outline"
-									className="w-full"
-									disabled={busy || passkeyBusy || googleBusy}
-									onClick={() => void signInWithGoogle()}
-								>
-									{googleBusy ? <Spinner data-icon="inline-start" /> : null}
-									用 Google 登录
-								</Button>
-							) : null}
-							{passkeyAvailable ? (
-								<Button
-									type="button"
-									variant="outline"
-									className="w-full"
-									disabled={busy || passkeyBusy}
-									onClick={() => void signInWithPasskey()}
-								>
-									{passkeyBusy ? (
-										<Spinner data-icon="inline-start" />
-									) : (
-										<FingerprintPatternIcon data-icon="inline-start" />
-									)}
-									用通行密钥登录
-								</Button>
-							) : (
-								<p className="text-center text-xs text-muted-foreground">{PASSKEY_HOST_HINT}</p>
-							)}
-						</div>
-					) : null}
-				</CardContent>
+						<Field>
+							<FieldLabel htmlFor="email">邮箱</FieldLabel>
+							<Input
+								id="email"
+								name="email"
+								type="email"
+								inputMode="email"
+								autoCapitalize="none"
+								spellCheck={false}
+								// 浏览器据此保存 / 自动填充账号；webauthn 让通行密钥出现在同一个下拉里（#81）。
+								autoComplete="username webauthn"
+								value={email}
+								onChange={(event) => setEmail(event.target.value)}
+								required
+							/>
+						</Field>
+						<Field>
+							<FieldLabel htmlFor="password">密码</FieldLabel>
+							<Input
+								id="password"
+								name="password"
+								type="password"
+								autoComplete={mode === "in" ? "current-password" : "new-password"}
+								value={password}
+								onChange={(event) => setPassword(event.target.value)}
+								required
+								minLength={8}
+							/>
+						</Field>
+					</FieldGroup>
+					{error ? <p className="text-sm text-destructive">{error}</p> : null}
+					<Button type="submit" disabled={busy} className="w-full">
+						{busy ? <Spinner data-icon="inline-start" /> : null}
+						{mode === "in" ? "登录" : "注册"}
+					</Button>
+				</form>
+				{mode === "in" ? (
+					<div className="mt-3 flex flex-col gap-2">
+						{googleEnabled ? (
+							<Button
+								type="button"
+								variant="outline"
+								className="w-full"
+								disabled={busy || passkeyBusy || googleBusy}
+								onClick={() => void signInWithGoogle()}
+							>
+								{googleBusy ? <Spinner data-icon="inline-start" /> : null}
+								用 Google 登录
+							</Button>
+						) : null}
+						{passkeyAvailable ? (
+							<Button
+								type="button"
+								variant="outline"
+								className="w-full"
+								disabled={busy || passkeyBusy}
+								onClick={() => void signInWithPasskey()}
+							>
+								{passkeyBusy ? (
+									<Spinner data-icon="inline-start" />
+								) : (
+									<FingerprintPatternIcon data-icon="inline-start" />
+								)}
+								用通行密钥登录
+							</Button>
+						) : (
+							<p className="text-center text-xs text-muted-foreground">{PASSKEY_HOST_HINT}</p>
+						)}
+					</div>
+				) : null}
 				{signupEnabled ? (
-					<CardFooter>
-						<Button
-							type="button"
-							variant="link"
-							className="px-0"
-							onClick={() => setMode(mode === "in" ? "up" : "in")}
-						>
-							{mode === "in" ? "没有账号？注册" : "已有账号？登录"}
-						</Button>
-					</CardFooter>
-				) : (
-					<CardFooter>
-						<p className="text-sm text-muted-foreground">本站未开放公开注册，请使用已有账号登录。</p>
-					</CardFooter>
-				)}
-			</Card>
+					<Button
+						type="button"
+						variant="link"
+						className="mt-2 px-0"
+						onClick={() => setMode(mode === "in" ? "up" : "in")}
+					>
+						{mode === "in" ? "注册" : "返回登录"}
+					</Button>
+				) : null}
+			</div>
 		</div>
 	);
 }

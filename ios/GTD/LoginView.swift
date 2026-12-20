@@ -16,68 +16,85 @@ struct LoginView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    if mode == .signUp {
-                        TextField("名字", text: $name)
-                            .textContentType(.name)
-                    }
-                    TextField("邮箱", text: $email)
-                        .textContentType(.username)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    SecureField("密码", text: $password)
-                        .textContentType(mode == .signIn ? .password : .newPassword)
-                } header: {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
                     Text(mode == .signIn ? "登录" : "注册")
-                } footer: {
-                    Text("和网页用同一套账号。登录状态保存在这台设备上。")
-                }
+                        .font(.largeTitle.bold())
 
-                if let error {
-                    Section {
-                        Text(error).foregroundStyle(.red)
+                    VStack(spacing: 12) {
+                        if mode == .signUp {
+                            TextField("名字", text: $name)
+                                .textContentType(.name)
+                                .loginField()
+                        }
+                        TextField("邮箱", text: $email)
+                            .textContentType(.username)
+                            .keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .loginField()
+                        SecureField("密码", text: $password)
+                            .textContentType(mode == .signIn ? .password : .newPassword)
+                            .loginField()
+                            .onSubmit { Task { await submit() } }
                     }
-                }
 
-                Section {
-                    Button(mode == .signIn ? "登录" : "注册") {
+                    if let error {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+
+                    Button {
                         Task { await submit() }
+                    } label: {
+                        Text(mode == .signIn ? "登录" : "注册")
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(busy || email.isEmpty || password.count < 8 || (mode == .signUp && name.trimmingCharacters(in: .whitespaces).isEmpty))
-
-                    if model.signupEnabled {
-                        Button(mode == .signIn ? "没有账号？注册" : "已有账号？登录") {
-                            mode = mode == .signIn ? .signUp : .signIn
-                            error = nil
-                        }
-                    }
+                    .controlSize(.large)
+                    .disabled(!canSubmit)
 
                     if mode == .signIn && model.googleEnabled {
                         Button("用 Google 登录") { showGoogle = true }
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                            .frame(maxWidth: .infinity)
+                            .disabled(busy)
                     }
-                }
 
-                Section {
+                    if model.signupEnabled {
+                        Button(mode == .signIn ? "注册" : "返回登录") {
+                            mode = mode == .signIn ? .signUp : .signIn
+                            error = nil
+                        }
+                        .font(.subheadline)
+                    }
+
+                    Spacer(minLength: 12)
+
                     Button(showServer ? "收起服务器" : "服务器") {
                         showServer.toggle()
                     }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+
                     if showServer {
                         TextField("https://gtd.livs.top", text: $server)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
+                            .loginField()
                         Button("使用这个地址") {
                             Task { await model.updateBaseURL(server) }
                         }
+                        .font(.subheadline)
                     }
-                } footer: {
-                    Text("当前连接 \(model.baseURL.absoluteString)。通行密钥仍在网页上绑定和使用。")
                 }
+                .padding(24)
+                .frame(maxWidth: 420, alignment: .leading)
             }
-            .navigationTitle("GTD")
+            .scrollDismissesKeyboard(.interactively)
             .disabled(busy)
             .overlay {
                 if busy { ProgressView() }
@@ -92,7 +109,15 @@ struct LoginView: View {
         }
     }
 
+    private var canSubmit: Bool {
+        !busy
+            && !email.isEmpty
+            && password.count >= 8
+            && (mode == .signIn || !name.trimmingCharacters(in: .whitespaces).isEmpty)
+    }
+
     private func submit() async {
+        guard canSubmit else { return }
         busy = true
         error = nil
         defer { busy = false }
@@ -109,5 +134,12 @@ struct LoginView: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+private extension View {
+    func loginField() -> some View {
+        textFieldStyle(.roundedBorder)
+            .controlSize(.large)
     }
 }

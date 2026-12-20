@@ -37,6 +37,7 @@ export function LoginPage() {
 	const [googleEnabled, setGoogleEnabled] = useState(false);
 	const [googleBusy, setGoogleBusy] = useState(false);
 	const [mode, setMode] = useState<"in" | "up">("in");
+	const [emailLoginOpen, setEmailLoginOpen] = useState(false);
 	const [name, setName] = useState("");
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
@@ -233,14 +234,33 @@ export function LoginPage() {
 									用通行密钥登录
 								</Button>
 							) : null}
-							<div className="flex items-center gap-3 text-xs text-muted-foreground">
-								<span className="h-px flex-1 bg-border" />
-								或使用邮箱
-								<span className="h-px flex-1 bg-border" />
-							</div>
+							{emailLoginOpen ? (
+								<div className="flex items-center gap-3 text-xs text-muted-foreground">
+									<span className="h-px flex-1 bg-border" />
+									或使用邮箱
+									<span className="h-px flex-1 bg-border" />
+								</div>
+							) : (
+								<Button
+									type="button"
+									variant="link"
+									className="px-0"
+									onClick={() => setEmailLoginOpen(true)}
+								>
+									使用邮箱登录
+								</Button>
+							)}
 						</div>
 					) : null}
+					{error && (mode === "up" || !emailLoginOpen) ? (
+						<Alert variant="destructive" className="mb-4">
+							<CircleAlertIcon />
+							<AlertTitle>无法继续</AlertTitle>
+							<AlertDescription>{error}</AlertDescription>
+						</Alert>
+					) : null}
 					{/* 真实 <form> 提交 + name/autocomplete：浏览器才会提示保存密码、下次自动填充（#82）。 */}
+					{mode === "up" || emailLoginOpen ? (
 					<form method="post" onSubmit={submit} className="flex flex-col gap-5">
 						<FieldGroup>
 							{mode === "up" ? (
@@ -300,6 +320,7 @@ export function LoginPage() {
 							{mode === "in" ? "用邮箱登录" : "创建账号"}
 						</Button>
 					</form>
+					) : null}
 					{mode === "in" && !passkeyAvailable ? (
 						<p className="mt-4 text-center text-xs text-muted-foreground">{PASSKEY_HOST_HINT}</p>
 					) : null}
@@ -310,7 +331,11 @@ export function LoginPage() {
 							type="button"
 							variant="link"
 							className="px-0"
-							onClick={() => setMode(mode === "in" ? "up" : "in")}
+							onClick={() => {
+								setMode(mode === "in" ? "up" : "in");
+								setEmailLoginOpen(false);
+								setError(null);
+							}}
 						>
 							{mode === "in" ? "没有账号？注册" : "已有账号？登录"}
 						</Button>

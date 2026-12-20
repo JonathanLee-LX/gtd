@@ -11,6 +11,7 @@ struct LoginView: View {
     @State private var error: String?
     @State private var showServer = false
     @State private var showGoogle = false
+    @State private var emailLoginOpen = false
     @FocusState private var focus: Field?
 
     private enum Mode: Hashable { case signIn, signUp }
@@ -27,7 +28,10 @@ struct LoginView: View {
                             Text("注册").tag(Mode.signUp)
                         }
                         .pickerStyle(.segmented)
-                        .onChange(of: mode) { _, _ in error = nil }
+                        .onChange(of: mode) { _, _ in
+                            error = nil
+                            emailLoginOpen = false
+                        }
                     }
                     if mode == .signIn {
                         googleButton
@@ -38,11 +42,19 @@ struct LoginView: View {
                             .foregroundStyle(.red)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    if mode == .signIn {
-                        divider("或使用邮箱")
+                    if mode == .signIn && !emailLoginOpen {
+                        Button("使用邮箱登录") {
+                            emailLoginOpen = true
+                        }
+                        .font(.subheadline)
                     }
-                    formCard
-                    actions
+                    if mode == .signUp || emailLoginOpen {
+                        if mode == .signIn {
+                            divider("或使用邮箱")
+                        }
+                        formCard
+                        actions
+                    }
                     serverControls
                 }
                 .padding(.horizontal, 20)

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** #101：登录页挂载时清掉客户端会话（查询缓存 + 收件箱 id 提示）；#82 已登录直接进工作台不变。 */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readInboxHint, writeInboxHint } from "../lib/inbox-hint";
@@ -87,9 +87,12 @@ describe("LoginPage clears the client session (#101)", () => {
 		const client = new QueryClient();
 		renderLogin(client);
 		await act(flush);
-		const google = screen.getByRole("button", { name: "用 Google 登录" });
-		const email = screen.getByRole("button", { name: "用邮箱登录" });
-		expect(google.compareDocumentPosition(email) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(screen.getByRole("button", { name: "用 Google 登录" })).toBeTruthy();
+		expect(screen.queryByRole("button", { name: "用邮箱登录" })).toBeNull();
+		expect(screen.queryByLabelText("邮箱")).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "使用邮箱登录" }));
+		expect(screen.getByLabelText("邮箱")).toBeTruthy();
+		expect(screen.getByRole("button", { name: "用邮箱登录" })).toBeTruthy();
 	});
 
 	it("still shows Google sign-in when health says it is configured", async () => {

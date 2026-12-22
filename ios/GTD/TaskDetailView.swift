@@ -185,6 +185,7 @@ struct TaskDetailView: View {
         }
         .navigationTitle("任务")
         .navigationBarTitleDisplayMode(.inline)
+        .dismissesKeyboard()
         .toolbar(.hidden, for: .tabBar)
         .task { await load() }
         .onDisappear {

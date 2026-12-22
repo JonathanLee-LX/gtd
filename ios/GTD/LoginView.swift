@@ -54,6 +54,14 @@ struct LoginView: View {
                         }
                         formCard
                         actions
+                        if mode == .signIn {
+                            Button("收起邮箱登录") {
+                                focus = nil
+                                Keyboard.dismiss()
+                                emailLoginOpen = false
+                            }
+                            .font(.subheadline)
+                        }
                     }
                     serverControls
                 }
@@ -63,8 +71,13 @@ struct LoginView: View {
                 .frame(maxWidth: 440)
                 .frame(maxWidth: .infinity)
             }
-            .scrollDismissesKeyboard(.interactively)
+            .dismissesKeyboard()
             .background(Color(.systemGroupedBackground))
+            .contentShape(Rectangle())
+            .onTapGesture {
+                focus = nil
+                Keyboard.dismiss()
+            }
             .navigationBarTitleDisplayMode(.inline)
             .disabled(busy)
             .overlay {

@@ -43,6 +43,7 @@ struct AICaptureSheet: View {
                 }
             }
             .navigationTitle("智能记下")
+            .dismissesKeyboard()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { dismiss() }

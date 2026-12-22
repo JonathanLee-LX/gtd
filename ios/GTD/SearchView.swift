@@ -65,6 +65,7 @@ struct SearchView: View {
             }
         }
         .navigationTitle("搜索")
+        .dismissesKeyboard()
         .task { await model.refreshShell() }
     }
 

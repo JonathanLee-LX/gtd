@@ -333,6 +333,7 @@ struct TaskBoardView: View {
             }
         }
         .navigationTitle(title)
+        .dismissesKeyboard()
         .refreshable { await onReload() }
         .confirmationDialog("删除这条任务？", isPresented: Binding(
             get: { pendingDelete != nil },

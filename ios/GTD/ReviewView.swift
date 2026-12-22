@@ -65,6 +65,7 @@ struct ReviewView: View {
             }
         }
         .navigationTitle("周回顾")
+        .dismissesKeyboard()
         .task { await load() }
         .refreshable { await load() }
         .alert("在等谁？", isPresented: Binding(

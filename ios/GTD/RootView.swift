@@ -28,6 +28,7 @@ struct RootView: View {
                 }
             }
         }
+        .dismissesKeyboard()
         .alert("出错了", isPresented: Binding(
             get: { model.alertMessage != nil },
             set: { if !$0 { model.alertMessage = nil } }

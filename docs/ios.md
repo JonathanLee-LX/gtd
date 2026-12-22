@@ -4,7 +4,7 @@ iOS v1 是原生 SwiftUI 客户端，直接调用现网 REST（`https://gtd.livs
 
 客户端不能设置 `source`。登录走 Better Auth 的会话，和浏览器一样；服务端把这类请求记成 `human`。不要改用 MCP Token 登录：Token 入口的 `source` 是 `mcp`。
 
-登录页默认只显示「用 Google 登录」。邮箱密码仍可用，要点「使用邮箱登录」才出现。服务器配好 `GOOGLE_CLIENT_ID` 和 `GOOGLE_CLIENT_SECRET` 之后，这个按钮才会真正打开 Google 授权；没配时点下去会说明还没有配置。应用先向 `/api/auth/sign-in/social` 要授权地址，把这次响应里的 state cookie 放进内置浏览器，再打开 Google；授权成功后把会话 cookie 交回 `HTTPCookieStorage`，后续请求和邮箱登录用同一份会话。公开注册关闭时，Google 只能进入已经存在的账号。
+登录页默认只显示「用 Google 登录」。邮箱密码仍可用，要点「使用邮箱登录」才出现，点「收起邮箱登录」可以再藏回去。键盘可以用「完成」收起。服务器配好 `GOOGLE_CLIENT_ID` 和 `GOOGLE_CLIENT_SECRET` 之后，这个按钮才会真正打开 Google 授权；没配时点下去会说明还没有配置。应用先向 `/api/auth/sign-in/social` 要授权地址，把这次响应里的 state cookie 放进内置浏览器，再打开 Google；授权成功后把会话 cookie 交回 `HTTPCookieStorage`，后续请求和邮箱登录用同一份会话。公开注册关闭时，Google 只能进入已经存在的账号。
 
 ## 能做什么
 

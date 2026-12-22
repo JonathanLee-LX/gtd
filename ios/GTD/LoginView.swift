@@ -73,11 +73,6 @@ struct LoginView: View {
             }
             .dismissesKeyboard()
             .background(Color(.systemGroupedBackground))
-            .contentShape(Rectangle())
-            .onTapGesture {
-                focus = nil
-                Keyboard.dismiss()
-            }
             .navigationBarTitleDisplayMode(.inline)
             .disabled(busy)
             .overlay {

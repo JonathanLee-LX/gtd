@@ -202,5 +202,11 @@ dist
 src-tauri/target/
 src-tauri/gen/
 
+### iOS ###
+ios/build/
+ios/DerivedData/
+ios/**/xcuserdata/
+ios/**/*.xcuserstate
+
 # Vitest browser mode failure screenshots (#99)
 .vitest/

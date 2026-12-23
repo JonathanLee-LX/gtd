@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,6 +15,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { CircleAlertIcon, FingerprintPatternIcon } from "lucide-react";
+import { GoogleMark } from "../components/GoogleMark";
 import { api } from "../api";
 import { authClient } from "../auth-client";
 import {
@@ -31,9 +32,13 @@ import { shellKeys } from "../lib/shell-keys";
 
 export function LoginPage() {
 	const navigate = useNavigate();
+	const [searchParams] = useSearchParams();
 	const queryClient = useQueryClient();
 	const [signupEnabled, setSignupEnabled] = useState(false);
+	const [googleEnabled, setGoogleEnabled] = useState(false);
+	const [googleBusy, setGoogleBusy] = useState(false);
 	const [mode, setMode] = useState<"in" | "up">("in");
+	const [emailLoginOpen, setEmailLoginOpen] = useState(false);
 	const [name, setName] = useState("");
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
@@ -74,6 +79,7 @@ export function LoginPage() {
 			.then((health) => {
 				if (cancelled) return;
 				setSignupEnabled(Boolean(health.signupEnabled));
+				setGoogleEnabled(Boolean(health.googleEnabled));
 				if (health.passkeyRpId) setPasskeyRpId(health.passkeyRpId);
 			})
 			.catch(() => {
@@ -109,6 +115,35 @@ export function LoginPage() {
 			if (autofillRef.current === controller) autofillRef.current = null;
 		};
 	}, [autofillEnabled, passkeyRpId, navigate]);
+
+	useEffect(() => {
+		if (searchParams.get("error")) {
+			setError("Google 登录没有完成。请改用已有账号，或稍后再试。");
+		}
+	}, [searchParams]);
+
+	async function signInWithGoogle() {
+		if (!googleEnabled) {
+			setError("这个服务器还没有配置 Google 登录。");
+			return;
+		}
+		setGoogleBusy(true);
+		setError(null);
+		try {
+			const result = await authClient.signIn.social({
+				provider: "google",
+				callbackURL: "/today",
+				errorCallbackURL: "/login?error=google",
+			});
+			if (result.error) {
+				setError(result.error.message || "Google 登录失败");
+			}
+		} catch {
+			setError("Google 登录失败");
+		} finally {
+			setGoogleBusy(false);
+		}
+	}
 
 	async function signInWithPasskey() {
 		setPasskeyBusy(true);
@@ -173,7 +208,64 @@ export function LoginPage() {
 					<CardDescription>同一套任务，网页和 MCP 都能读写。</CardDescription>
 				</CardHeader>
 				<CardContent>
+					{mode === "in" ? (
+						<div className="mb-5 flex flex-col gap-3">
+							<Button
+								type="button"
+								className="w-full"
+								disabled={busy || passkeyBusy || googleBusy}
+								onClick={() => void signInWithGoogle()}
+							>
+								{googleBusy ? (
+									<Spinner data-icon="inline-start" />
+								) : (
+									<GoogleMark className="size-4" />
+								)}
+								用 Google 登录
+							</Button>
+							{passkeyAvailable ? (
+								<Button
+									type="button"
+									variant="outline"
+									className="w-full"
+									disabled={busy || passkeyBusy}
+									onClick={() => void signInWithPasskey()}
+								>
+									{passkeyBusy ? (
+										<Spinner data-icon="inline-start" />
+									) : (
+										<FingerprintPatternIcon data-icon="inline-start" />
+									)}
+									用通行密钥登录
+								</Button>
+							) : null}
+							{emailLoginOpen ? (
+								<div className="flex items-center gap-3 text-xs text-muted-foreground">
+									<span className="h-px flex-1 bg-border" />
+									或使用邮箱
+									<span className="h-px flex-1 bg-border" />
+								</div>
+							) : (
+								<Button
+									type="button"
+									variant="link"
+									className="px-0"
+									onClick={() => setEmailLoginOpen(true)}
+								>
+									使用邮箱登录
+								</Button>
+							)}
+						</div>
+					) : null}
+					{error && (mode === "up" || !emailLoginOpen) ? (
+						<Alert variant="destructive" className="mb-4">
+							<CircleAlertIcon />
+							<AlertTitle>无法继续</AlertTitle>
+							<AlertDescription>{error}</AlertDescription>
+						</Alert>
+					) : null}
 					{/* 真实 <form> 提交 + name/autocomplete：浏览器才会提示保存密码、下次自动填充（#82）。 */}
+					{mode === "up" || emailLoginOpen ? (
 					<form method="post" onSubmit={submit} className="flex flex-col gap-5">
 						<FieldGroup>
 							{mode === "up" ? (
@@ -228,32 +320,14 @@ export function LoginPage() {
 								<AlertDescription>{error}</AlertDescription>
 							</Alert>
 						) : null}
-						<Button type="submit" disabled={busy} className="w-full">
+						<Button type="submit" variant={mode === "in" ? "outline" : "default"} disabled={busy} className="w-full">
 							{busy ? <Spinner data-icon="inline-start" /> : null}
-							{mode === "in" ? "进入工作台" : "创建账号"}
+							{mode === "in" ? "用邮箱登录" : "创建账号"}
 						</Button>
 					</form>
-					{mode === "in" ? (
-						<div className="mt-4 flex flex-col gap-2">
-							{passkeyAvailable ? (
-								<Button
-									type="button"
-									variant="outline"
-									className="w-full"
-									disabled={busy || passkeyBusy}
-									onClick={() => void signInWithPasskey()}
-								>
-									{passkeyBusy ? (
-										<Spinner data-icon="inline-start" />
-									) : (
-										<FingerprintPatternIcon data-icon="inline-start" />
-									)}
-									用通行密钥登录
-								</Button>
-							) : (
-								<p className="text-center text-xs text-muted-foreground">{PASSKEY_HOST_HINT}</p>
-							)}
-						</div>
+					) : null}
+					{mode === "in" && !passkeyAvailable ? (
+						<p className="mt-4 text-center text-xs text-muted-foreground">{PASSKEY_HOST_HINT}</p>
 					) : null}
 				</CardContent>
 				{signupEnabled ? (
@@ -262,7 +336,11 @@ export function LoginPage() {
 							type="button"
 							variant="link"
 							className="px-0"
-							onClick={() => setMode(mode === "in" ? "up" : "in")}
+							onClick={() => {
+								setMode(mode === "in" ? "up" : "in");
+								setEmailLoginOpen(false);
+								setError(null);
+							}}
 						>
 							{mode === "in" ? "没有账号？注册" : "已有账号？登录"}
 						</Button>

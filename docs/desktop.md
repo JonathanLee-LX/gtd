@@ -8,6 +8,8 @@ Desktop v1 is a **thin native window** that loads the **production** GTD web app
 
 **Login only works on `https://gtd.livs.top`.** Signing in on `gtd.jonathanleelx.workers.dev` or on Cloudflare preview URLs (`<version>-gtd.<subdomain>.workers.dev`) is not supported (those origins are not trusted) — use gtd.livs.top.
 
+Google sign-in, once the Worker has `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, is the same web button as the browser. The desktop shell does not add a second login path.
+
 There is no second API base URL, no duplicated `TaskService`, and the client must not set `source` (unchanged — server still sets `human` for the web session).
 
 Non-goals for this scaffold: store listing, deep links, push, offline, Capacitor.

@@ -19,7 +19,7 @@ import { createsParentCycle } from "../../shared/task-tree";
 import { ymdInZone } from "../../shared/today";
 import { badRequest, notFound } from "../lib/errors";
 import { newId, nowIso } from "../lib/ids";
-import { latestTaskActivityQuery, logActivity, taskUpdateActivityWrite } from "./activity";
+import { activityTimeAfter, latestTaskActivityQuery, logActivity, taskUpdateActivityWrite } from "./activity";
 import { getInbox } from "./ensure-inbox";
 import { getProject } from "./projects";
 import { replaceTaskTags, tagsForTasks } from "./tags";
@@ -214,7 +214,7 @@ export async function updateTask(
 	const current = currentRow.task;
 	if (input.projectId && !projectRows[0]) throw notFound("项目");
 
-	const now = nowIso();
+	const now = activityTimeAfter(latestActivity[0]?.createdAt);
 	const nextStatus = input.status ?? current.status;
 	const patch: Partial<TaskRow> = { updatedAt: now };
 	if (input.title !== undefined) patch.title = input.title;

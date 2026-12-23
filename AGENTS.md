@@ -11,6 +11,7 @@
 - `src/worker/mcp/` MCP JSON-RPC。工具要少，优先 `today_focus`。
 - `src/react-app/` SPA。中文 UI。
 - `src-tauri/` 桌面壳（Tauri 2）：只加载现网，不写业务 / 不设 `source`。见 `docs/desktop.md`。
+- `ios/` 原生 iOS（SwiftUI）：直接打现有 REST 与会话 cookie，不写业务 / 不设 `source`。见 `docs/ios.md`。
 
 ## 命令
 

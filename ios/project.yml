@@ -1,0 +1,73 @@
+name: GTD
+options:
+  bundleIdPrefix: dev.jonathanleelx
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+  xcodeVersion: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  GTD:
+    type: application
+    platform: iOS
+    sources:
+      - path: GTD
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.jonathanleelx.gtd
+        PRODUCT_NAME: GTD
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: GTD/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: GTD
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+    info:
+      path: GTD/Info.plist
+      properties:
+        CFBundleDisplayName: GTD
+        UILaunchScreen: {}
+        NSCameraUsageDescription: 拍摄照片并附加到任务。
+        NSPhotoLibraryUsageDescription: 从相册选择图片附加到任务。
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+  GTDTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - GTDTests
+    dependencies:
+      - target: GTD
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.jonathanleelx.gtd.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/GTD.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/GTD"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+schemes:
+  GTD:
+    build:
+      targets:
+        GTD: all
+        GTDTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - GTDTests
+    archive:
+      config: Release

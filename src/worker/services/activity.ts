@@ -5,6 +5,18 @@ import type { TaskSource } from "../../shared/schemas";
 import { notFound } from "../lib/errors";
 import { newId, nowIso } from "../lib/ids";
 
+/**
+ * 活动时间线按 created_at 排序，同一毫秒里的两次写入会并成同一个时间戳，
+ * 最新一条就只能靠随机 id 决胜负。合并判断因此可能读到更早的一条，把本不该合并的编辑并进去。
+ * 写入时间不晚于上一条时，把它推到上一条之后 1 毫秒，让每条任务的活动时间严格递增。
+ */
+export function activityTimeAfter(prevCreatedAt: string | undefined, wall = nowIso()): string {
+	if (!prevCreatedAt || wall > prevCreatedAt) return wall;
+	const prev = Date.parse(prevCreatedAt);
+	if (!Number.isFinite(prev)) return wall;
+	return new Date(prev + 1).toISOString();
+}
+
 /** #115：同一合并段里两次编辑的最大间隔（滑动窗口，从上一次编辑算起）。 */
 export const ACTIVITY_COALESCE_IDLE_MS = 2 * 60 * 1000;
 /** #115：一个合并段从第一次编辑起最长多久；超过就另起一条，避免一条记录吞掉整个下午。 */

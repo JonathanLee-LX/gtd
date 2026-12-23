@@ -152,6 +152,26 @@ describe("task.update activity coalescing", () => {
 		expect(await updates(db, me.id, task.id)).toHaveLength(1);
 	});
 
+	it("同一毫秒里的连续编辑仍按顺序合并，时间线也按写入顺序", async () => {
+		const { db, me, task } = await setup();
+		await updateTask(db, me.id, task.id, { notes: "a" }, "human");
+		await updateTask(db, me.id, task.id, { priority: "p1" }, "human");
+		await updateTask(db, me.id, task.id, { status: "someday" }, "human");
+		await updateTask(db, me.id, task.id, { notes: "b" }, "human");
+		await updateTask(db, me.id, task.id, { notes: "c" }, "mcp");
+		const { items } = await listTaskActivity(db, me.id, task.id);
+		expect(items.map((row) => `${row.action}:${row.actorType}`)).toEqual([
+			"task.update:mcp",
+			"task.update:human",
+			"task.update:human",
+			"task.update:human",
+			"task.create:human",
+		]);
+		const times = items.map((row) => row.createdAt);
+		expect(times).toEqual([...times].sort().reverse());
+		expect(new Set(times).size).toBe(times.length);
+	});
+
 	it("不同任务互不合并", async () => {
 		const { db, me, task } = await setup();
 		const other = await createTask(db, me.id, { title: "另一条" }, "human");

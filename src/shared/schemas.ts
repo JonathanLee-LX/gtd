@@ -120,13 +120,24 @@ export const quarterHourSchema = z
 	.string()
 	.regex(QUARTER_HOUR, "时间只能选整点或每 15 分钟一档");
 
+const pushEndpointSchema = z.string().min(8).max(2000);
+
 export const pushSubscriptionInput = z.object({
-	endpoint: z.string().min(8).max(2000),
+	endpoint: pushEndpointSchema,
 	p256dh: z.string().min(1).max(200),
 	auth: z.string().min(1).max(200),
 });
 
-/** 设置页一次提交完整表单，服务端不用先读再写。subscription 只在这台设备刚订阅时带上。 */
+export const deletePushSubscriptionInput = z.object({
+	endpoint: pushEndpointSchema,
+});
+
+/**
+ * 设置页一次提交完整表单。
+ * `baseUpdatedAt` 是这次修改基于的服务端 `updated_at`：有值时只有这一版还在才写入；
+ * `null` 表示客户端认为还没有行。不带这个字段时保持原来的后写覆盖（旧客户端）。
+ * subscription 只在这台设备刚订阅时带上。
+ */
 export const saveNotificationSettingsInput = z.object({
 	enabled: z.boolean(),
 	digestTime: quarterHourSchema,
@@ -135,10 +146,11 @@ export const saveNotificationSettingsInput = z.object({
 	includeOverdue: z.boolean(),
 	timeZone: z.string().trim().min(1).max(64),
 	subscription: pushSubscriptionInput.optional(),
+	baseUpdatedAt: z.string().min(10).max(40).nullable().optional(),
 });
 
 export const testNotificationInput = z.object({
-	endpoint: z.string().min(8).max(2000),
+	endpoint: pushEndpointSchema,
 });
 
 export const processInboxInput = z.object({
@@ -161,3 +173,4 @@ export type CommitAiInput = z.infer<typeof commitAiInput>;
 export type ProcessInboxInput = z.infer<typeof processInboxInput>;
 export type SaveNotificationSettingsInput = z.infer<typeof saveNotificationSettingsInput>;
 export type PushSubscriptionInput = z.infer<typeof pushSubscriptionInput>;
+export type DeletePushSubscriptionInput = z.infer<typeof deletePushSubscriptionInput>;

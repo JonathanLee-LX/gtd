@@ -14,6 +14,8 @@ struct SearchView: View {
             Section {
                 TextField("搜索标题或备注", text: $query)
                     .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
                     .onSubmit { Task { await search() } }
                 Button("搜索") { Task { await search() } }
             }

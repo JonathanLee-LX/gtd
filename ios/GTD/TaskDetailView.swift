@@ -26,7 +26,11 @@ struct TaskDetailView: View {
     @State private var saveState = "已保存"
     @State private var titleError = false
     @State private var photoItem: PhotosPickerItem?
+    @State private var showPhotoPicker = false
+    @State private var showAttachmentChoices = false
     @State private var importing = false
+    @State private var uploading = false
+    @State private var attachmentError: String?
     @State private var preview: AttachmentItem?
     @State private var previewImage: UIImage?
     @State private var saveTask: Task<Void, Never>?
@@ -37,7 +41,10 @@ struct TaskDetailView: View {
         Form {
             if let task {
                 Section {
-                    TextField("标题", text: $title)
+                    TextField("标题", text: $title, axis: .vertical)
+                        .lineLimit(1...4)
+                        .submitLabel(.done)
+                        .onSubmit { Keyboard.dismiss() }
                         .onChange(of: title) { _, _ in scheduleTextSave() }
                     if titleError {
                         Text("标题不能为空").font(.caption).foregroundStyle(.red)
@@ -48,10 +55,19 @@ struct TaskDetailView: View {
                 }
 
                 Section("备注") {
-                    TextEditor(text: $notes)
-                        .frame(minHeight: 120)
-                        .onChange(of: notes) { _, _ in scheduleTextSave() }
-                    if !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    ZStack(alignment: .topLeading) {
+                        if notes.isEmpty {
+                            Text("补充上下文、链接或等待原因")
+                                .foregroundStyle(.tertiary)
+                                .padding(.top, 8)
+                                .allowsHitTesting(false)
+                        }
+                        TextEditor(text: $notes)
+                            .frame(minHeight: 120)
+                            .scrollContentBackground(.hidden)
+                            .onChange(of: notes) { _, _ in scheduleTextSave() }
+                    }
+                    if showsNotesPreview {
                         Text(markdown(notes))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -80,11 +96,20 @@ struct TaskDetailView: View {
                     }
                     .onChange(of: projectId) { _, _ in Task { await saveNow() } }
 
-                    TextField("截止日期 YYYY-MM-DD", text: $dueAt)
-                        .keyboardType(.numbersAndPunctuation)
-                        .onChange(of: dueAt) { _, _ in scheduleTextSave() }
+                    Toggle("截止日期", isOn: dueEnabled)
+                    if !dueAt.isEmpty {
+                        DatePicker(
+                            "日期",
+                            selection: dueDate,
+                            displayedComponents: .date
+                        )
+                        .environment(\.locale, Locale(identifier: "zh_CN"))
+                        .environment(\.timeZone, TimeZone(identifier: Labels.timeZone) ?? .current)
+                    }
 
                     TextField("在等谁", text: $waitingOn)
+                        .submitLabel(.done)
+                        .onSubmit { Keyboard.dismiss() }
                         .onChange(of: waitingOn) { _, _ in scheduleTextSave() }
 
                     Picker("父任务", selection: $parentId) {
@@ -118,6 +143,9 @@ struct TaskDetailView: View {
                     }
                     HStack {
                         TextField("新标签，情境可用 @电脑", text: $newTag)
+                            .textInputAutocapitalization(.never)
+                            .submitLabel(.done)
+                            .onSubmit { Task { await addTag() } }
                         Button("添加") { Task { await addTag() } }
                             .disabled(newTag.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
@@ -147,10 +175,28 @@ struct TaskDetailView: View {
                             }
                         }
                     }
-                    PhotosPicker(selection: $photoItem, matching: .images) {
-                        Label("从相册添加", systemImage: "photo")
+                    if uploading {
+                        HStack {
+                            ProgressView()
+                            Text("正在上传…")
+                                .foregroundStyle(.secondary)
+                        }
                     }
-                    Button("添加 PDF") { importing = true }
+                    if let attachmentError {
+                        Text(attachmentError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                    Button {
+                        Keyboard.dismiss()
+                        showAttachmentChoices = true
+                    } label: {
+                        Label("添加附件", systemImage: "paperclip")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(uploading)
                 }
 
                 Section("活动") {
@@ -192,6 +238,12 @@ struct TaskDetailView: View {
             saveTask?.cancel()
             Task { await saveNow() }
         }
+        .confirmationDialog("添加附件", isPresented: $showAttachmentChoices, titleVisibility: .visible) {
+            Button("从相册选择") { presentPhotoPicker() }
+            Button("选择 PDF") { presentPDFImporter() }
+            Button("取消", role: .cancel) {}
+        }
+        .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
             Task { await uploadPhoto(item) }
@@ -221,9 +273,55 @@ struct TaskDetailView: View {
         }
     }
 
+    private var dueEnabled: Binding<Bool> {
+        Binding(
+            get: { !dueAt.isEmpty },
+            set: { enabled in
+                dueAt = enabled ? (dueAt.isEmpty ? Labels.todayYMD() : dueAt) : ""
+                Task { await saveNow() }
+            }
+        )
+    }
+
+    private var dueDate: Binding<Date> {
+        Binding(
+            get: { Labels.date(fromYMD: dueAt) ?? Date() },
+            set: { date in
+                dueAt = Labels.todayYMD(now: date)
+                Task { await saveNow() }
+            }
+        )
+    }
+
+    private var showsNotesPreview: Bool {
+        let trimmed = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        return trimmed.contains("*")
+            || trimmed.contains("`")
+            || trimmed.contains("[")
+            || trimmed.contains("#")
+            || trimmed.contains("_")
+    }
+
     private func markdown(_ text: String) -> AttributedString {
         (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(text)
+    }
+
+    private func presentPhotoPicker() {
+        Keyboard.dismiss()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            showPhotoPicker = true
+        }
+    }
+
+    private func presentPDFImporter() {
+        Keyboard.dismiss()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            importing = true
+        }
     }
 
     private func load() async {
@@ -276,8 +374,8 @@ struct TaskDetailView: View {
         }
         titleError = false
         let due = dueAt.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !due.isEmpty && due.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) == nil {
-            saveState = "截止日期格式是 YYYY-MM-DD"
+        if !due.isEmpty && Labels.date(fromYMD: due) == nil {
+            saveState = "截止日期无效"
             return
         }
         let body: [String: Any] = [
@@ -387,8 +485,17 @@ struct TaskDetailView: View {
     }
 
     private func uploadPhoto(_ item: PhotosPickerItem) async {
+        uploading = true
+        attachmentError = nil
+        defer {
+            uploading = false
+            photoItem = nil
+        }
         do {
-            guard let data = try await item.loadTransferable(type: Data.self) else { return }
+            guard let data = try await item.loadTransferable(type: Data.self) else {
+                attachmentError = "读不到这张图片"
+                return
+            }
             let mime = mimeForImage(data)
             _ = try await model.api.uploadAttachment(
                 taskId: taskID,
@@ -399,13 +506,17 @@ struct TaskDetailView: View {
             let files = try await model.api.attachments(taskId: taskID)
             attachments = files.items
             usage = files.usage
-            photoItem = nil
         } catch {
+            attachmentError = error.localizedDescription
             model.handle(error)
         }
     }
 
     private func uploadPDF(_ result: Result<URL, Error>) async {
+        if case .failure(let error) = result, isPickerCancel(error) { return }
+        uploading = true
+        attachmentError = nil
+        defer { uploading = false }
         do {
             let url = try result.get()
             let accessed = url.startAccessingSecurityScopedResource()
@@ -421,6 +532,7 @@ struct TaskDetailView: View {
             attachments = files.items
             usage = files.usage
         } catch {
+            attachmentError = error.localizedDescription
             model.handle(error)
         }
     }
@@ -446,6 +558,11 @@ struct TaskDetailView: View {
         } catch {
             model.handle(error)
         }
+    }
+
+    private func isPickerCancel(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        return nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError
     }
 
     private func mimeForImage(_ data: Data) -> String {

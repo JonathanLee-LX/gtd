@@ -14,8 +14,18 @@ struct AICaptureSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextEditor(text: $text)
-                        .frame(minHeight: 120)
+                    ZStack(alignment: .topLeading) {
+                        if text.isEmpty {
+                            Text("把要做的事写在这里，可以一次写好几条")
+                                .foregroundStyle(.tertiary)
+                                .padding(.top, 8)
+                                .padding(.leading, 4)
+                                .allowsHitTesting(false)
+                        }
+                        TextEditor(text: $text)
+                            .frame(minHeight: 140)
+                            .scrollContentBackground(.hidden)
+                    }
                     Button("整理成任务") {
                         Task { await parse() }
                     }

@@ -269,6 +269,8 @@ struct TaskBoardView: View {
                     .listRowBackground(Color.clear)
                 HStack {
                     TextField(placeholder, text: $draft)
+                        .textInputAutocapitalization(.sentences)
+                        .submitLabel(.done)
                         .onSubmit { Task { await create() } }
                     Button {
                         Task { await create() }

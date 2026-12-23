@@ -23,12 +23,21 @@ enum Labels {
     }
 
     static func todayYMD(now: Date = Date(), timeZone: String = Labels.timeZone) -> String {
+        ymdFormatter(timeZone: timeZone).string(from: now)
+    }
+
+    static func date(fromYMD ymd: String, timeZone: String = Labels.timeZone) -> Date? {
+        ymdFormatter(timeZone: timeZone).date(from: ymd)
+    }
+
+    private static func ymdFormatter(timeZone: String) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: timeZone) ?? .current
         formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: now)
+        formatter.isLenient = false
+        return formatter
     }
 
     static func due(_ dueAt: String?, today: String = Labels.todayYMD()) -> String {

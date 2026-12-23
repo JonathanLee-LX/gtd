@@ -42,6 +42,8 @@ struct SettingsView: View {
                     }
                     TextField("时区", text: binding(\.timeZone))
                         .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
                     Text("推送目前走网页通知。这里改的是同一份提醒时间和时区；已订阅的设备会继续收到。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -72,6 +74,8 @@ struct SettingsView: View {
                 }
                 HStack {
                     TextField("Token 名称", text: $tokenName)
+                        .submitLabel(.done)
+                        .onSubmit { Task { await createToken() } }
                     Button("创建") { Task { await createToken() } }
                         .disabled(tokenName.trimmingCharacters(in: .whitespaces).isEmpty)
                 }

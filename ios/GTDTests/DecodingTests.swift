@@ -28,6 +28,8 @@ final class DecodingTests: XCTestCase {
         XCTAssertEqual(task.title, "写周报")
         XCTAssertEqual(task.tags.first?.name, "@电脑")
         XCTAssertNil(task.source)
+        XCTAssertEqual(Labels.todayYMD(now: Labels.date(fromYMD: "2026-12-20")!), "2026-12-20")
+        XCTAssertNil(Labels.date(fromYMD: "2026-13-40"))
     }
 
     func testDueLabelUsesShanghaiCalendarDay() {
